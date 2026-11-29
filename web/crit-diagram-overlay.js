@@ -6,7 +6,8 @@
   'use strict';
 
   // Expand button on each rendered diagram opens #diagramOverlay with a
-  // detached SVG clone. Pan via drag, zoom via wheel / pinch / buttons.
+  // detached SVG clone. Pan with drag or wheel. Zoom with Ctrl/Cmd + wheel,
+  // pinch, or buttons.
   // Pure CSS transform — no new dependencies. The clone is detached, so
   // inline re-renders never disturb the overlay; a theme change closes it
   // because the clone keeps the old theme's colors.
@@ -47,7 +48,7 @@
     if (label && label.textContent !== text) label.textContent = text;
   }
 
-  // gradual: a wheel or pinch tick, which defers the label update.
+  // Defer the label update on each wheel or pinch zoom tick.
   function applyTransform(gradual) {
     var nodes = overlayNodes();
     if (!nodes.canvas) return;
@@ -260,7 +261,18 @@
     nodes.viewport.addEventListener('wheel', function (e) {
       if (!state.open) return;
       e.preventDefault();
-      zoomAt(e.deltaY < 0 ? 1.12 : 1 / 1.12, e.clientX, e.clientY, true);
+      var lineMode = e.deltaMode === WheelEvent.DOM_DELTA_LINE;
+      if (e.ctrlKey || e.metaKey) {
+        zoomAt(Math.pow(2, -e.deltaY * (lineMode ? 0.05 : 0.002)), e.clientX, e.clientY, true);
+        return;
+      }
+      var unit = lineMode ? 16 : 1;
+      var dx = e.deltaX * unit;
+      var dy = e.deltaY * unit;
+      if (e.shiftKey && !dx) { dx = dy; dy = 0; }
+      state.x -= dx;
+      state.y -= dy;
+      applyTransform();
     }, { passive: false });
 
     // Focusable from script only: a drag or click on the viewport keeps

@@ -6,6 +6,9 @@ Excalidraw, and new ones (for example Arazzo workflows) are added to Crit's
 codebase the same way. Crit does not load renderer scripts from outside its
 embedded assets.
 
+In a fullscreen diagram, drag or scroll to pan. Ctrl/Cmd + wheel or a pinch
+zooms at the pointer or gesture midpoint.
+
 ## Built-in: Mermaid
 
 - ` ```mermaid ` fences in markdown documents render as diagrams, and so do
