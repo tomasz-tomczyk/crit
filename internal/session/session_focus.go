@@ -248,6 +248,17 @@ func countVisibleComments(comments []Comment, f Focus) int {
 // SetFocus owns SHA validation (via ensureSHAFetched), OID canonicalization
 // of BaseSHA/HeadSHA/DefaultSHA, and persistence.
 func (s *Session) SetFocus(f Focus) error {
+	return s.setFocus(f, false)
+}
+
+// SetFocusCarryForward updates the session's focus like SetFocus and, when
+// moving from one plain range focus to another, carries the previous range's
+// comments onto the new range and re-anchors them against the new head.
+func (s *Session) SetFocusCarryForward(f Focus) error {
+	return s.setFocus(f, true)
+}
+
+func (s *Session) setFocus(f Focus, carryForward bool) error {
 	if f.Kind == FocusRange &&
 		f.DiffScope == DiffScopeFullStack &&
 		f.DefaultSHA == "" {
@@ -358,9 +369,15 @@ func (s *Session) SetFocus(f Focus) error {
 		return fmt.Errorf("persisting active diff scope: %w", err)
 	}
 
-	s.mu.Lock()
-	s.scheduleWrite()
-	s.mu.Unlock()
+	if carryForward && !remoteFiles && s.carryForwardRangeFrom(oldFocus, f, vc, repoRoot) {
+		if err := s.syncWriteFilesLocked(); err != nil {
+			fmt.Fprintf(os.Stderr, "Warning: persisting carried-forward comments: %v\n", err)
+		}
+	} else {
+		s.mu.Lock()
+		s.scheduleWrite()
+		s.mu.Unlock()
+	}
 
 	// Snapshot under the lock so the SSE payload reflects the same state the
 	// frontend would see on a fresh /api/session fetch — without this, the
@@ -491,6 +508,137 @@ func (s *Session) carryForwardRangeComments(f Focus, v vcs.VCS, repoRoot string)
 	// Read the contents outside the lock: git I/O.
 	contents := s.readRangeContents(f, cf, need)
 	s.applyRangeCarryForward(cf, f.HeadSHA, contents)
+}
+
+// carryForwardRangeFrom re-keys and re-anchors comments from plain range focus
+// from onto plain range focus to when explicitly requested (e.g. moving a
+// range review onto a rebased branch where BaseSHA changed and the old head is
+// no longer an ancestor of the new head). It also follows files renamed across
+// the rebase so threads move onto the new path. Returns true if comments were
+// evaluated for carry-forward.
+func (s *Session) carryForwardRangeFrom(from, to Focus, v vcs.VCS, repoRoot string) bool {
+	if from.Kind != FocusRange || from.ChangeNumber > 0 ||
+		to.Kind != FocusRange || to.ChangeNumber > 0 ||
+		v == nil || from.BaseSHA == "" || from.HeadSHA == "" || to.BaseSHA == "" || to.HeadSHA == "" {
+		return false
+	}
+	if focusKeyFor(from) == focusKeyFor(to) {
+		return false
+	}
+	cf := rangeCarryForward{prefix: "range:" + from.BaseSHA + "..", newKey: focusKeyFor(to)}
+	need := s.collectOlderRangeHeads(&cf)
+	if len(cf.heads) == 0 {
+		return false
+	}
+	anyCarried := false
+	for h := range cf.heads {
+		if h == from.HeadSHA {
+			cf.heads[h] = true
+			anyCarried = true
+			continue
+		}
+		mb, err := v.MergeBaseOf(h, from.HeadSHA, repoRoot)
+		match := err == nil && strings.TrimSpace(mb) == h
+		cf.heads[h] = match
+		if match {
+			anyCarried = true
+		}
+	}
+	if !anyCarried {
+		return false
+	}
+	if from.HeadSHA != to.HeadSHA {
+		s.relocateRebasedRangeRenames(from.HeadSHA, to.HeadSHA, v, repoRoot, &cf, need)
+	}
+	contents := s.readRangeContents(to, cf, need)
+	s.applyRangeCarryForward(cf, to.HeadSHA, contents)
+	return true
+}
+
+// relocateRebasedRangeRenames detects renames between oldHead and newHead and
+// moves carried comments from orphaned old-path FileEntries onto the live
+// new-path FileEntry so re-anchoring resolves oldHead:oldPath -> newHead:newPath.
+func (s *Session) relocateRebasedRangeRenames(oldHead, newHead string, v vcs.VCS, repoRoot string, cf *rangeCarryForward, need map[string]rangeFileNeed) {
+	changes, err := v.ChangedFilesBetweenSHAs(oldHead, newHead, repoRoot)
+	if err != nil {
+		return
+	}
+	renamedTo := make(map[string]string)
+	renamedFrom := make(map[string]string)
+	for _, fc := range changes {
+		if fc.OldPath != "" && fc.Path != "" && fc.OldPath != fc.Path {
+			renamedTo[fc.OldPath] = fc.Path
+			renamedFrom[fc.Path] = fc.OldPath
+		}
+	}
+	if len(renamedTo) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	liveByPath := make(map[string]*FileEntry, len(s.Files))
+	for _, fe := range s.Files {
+		if !fe.Orphaned {
+			liveByPath[fe.Path] = fe
+		}
+	}
+	// Record oldPath for already-matched live entries too (e.g. if OldPath was empty).
+	for path, oldP := range renamedFrom {
+		if n, ok := need[path]; ok && n.oldPath == "" {
+			n.oldPath = oldP
+			need[path] = n
+		}
+	}
+	drop := make(map[*FileEntry]bool)
+	for _, fe := range s.Files {
+		if !fe.Orphaned {
+			continue
+		}
+		newPath, ok := renamedTo[fe.Path]
+		if !ok {
+			continue
+		}
+		target := liveByPath[newPath]
+		if target == nil {
+			continue
+		}
+		var kept []Comment
+		movedAny := false
+		for _, c := range fe.Comments {
+			if h := cf.olderHead(c.FocusKey); h != "" && cf.heads[h] {
+				target.Comments = append(target.Comments, c)
+				s.trackDeletedComment(fe.Path, c.ID)
+				n, exists := need[target.Path]
+				if !exists {
+					n = rangeFileNeed{oldPath: fe.Path, heads: map[string]bool{}}
+				} else if n.oldPath == "" {
+					n.oldPath = fe.Path
+				}
+				n.heads[h] = true
+				need[target.Path] = n
+				movedAny = true
+			} else {
+				kept = append(kept, c)
+			}
+		}
+		if movedAny {
+			if len(kept) == 0 {
+				drop[fe] = true
+			} else {
+				fe.Comments = kept
+			}
+			delete(need, fe.Path)
+		}
+	}
+	if len(drop) > 0 {
+		filtered := make([]*FileEntry, 0, len(s.Files)-len(drop))
+		for _, fe := range s.Files {
+			if !drop[fe] {
+				filtered = append(filtered, fe)
+			}
+		}
+		s.Files = filtered
+	}
 }
 
 // readRangeContents reads each file with carried comments at its older heads

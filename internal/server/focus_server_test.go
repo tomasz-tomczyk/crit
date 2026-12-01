@@ -287,3 +287,70 @@ func TestPickedTipFollowsHead(t *testing.T) {
 		})
 	}
 }
+
+// TestHandleFocus_CarryForwardRebasedRange verifies POST /api/focus with
+// carry_forward=true carries plain range threads across a rebase (#1253), while
+// omitting carry_forward keeps separate ranges isolated.
+func TestHandleFocus_CarryForwardRebasedRange(t *testing.T) {
+	vcs.ClearGitEnvForTest(t)
+	dir := vcs.InitTestRepo(t)
+	oldBase := vcs.GitRun(t, dir, "rev-parse", "HEAD")
+	vcs.GitRun(t, dir, "checkout", "-q", "-b", "feat")
+	oldHead := vcs.CommitAtForTest(t, dir, "a.go", "one\ntwo\nthree\n", "feat commit")
+
+	s, sess := newTestServer(t)
+	sess.Mode = "git"
+	sess.RepoRoot, sess.OutputDir, sess.VCS = dir, dir, &vcs.GitVCS{}
+	sess.MarkSessionStarted()
+
+	initBody := `{"kind":"range","base_sha":"` + oldBase + `","head_sha":"` + oldHead + `","diff_scope":"layer"}`
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, httptest.NewRequest("POST", "/api/focus", strings.NewReader(initBody)))
+	if w.Code != 200 {
+		t.Fatalf("initial POST /api/focus = %d %s", w.Code, w.Body.String())
+	}
+	c, ok := sess.AddComment("a.go", 3, 3, "", "check line three", "", "r", "")
+	if !ok {
+		t.Fatal("AddComment failed")
+	}
+
+	// Main advances and feat is rebased onto it.
+	vcs.GitRun(t, dir, "checkout", "-q", "main")
+	newBase := vcs.CommitAtForTest(t, dir, "upstream.go", "upstream\n", "main advance")
+	vcs.GitRun(t, dir, "checkout", "-q", "-b", "feat-rebased", newBase)
+	newHead := vcs.CommitAtForTest(t, dir, "a.go", "header\none\ntwo\nthree\n", "rebased feat")
+
+	// Switching without carry_forward keeps the ranges apart.
+	plainBody := `{"kind":"range","base_sha":"` + newBase + `","head_sha":"` + newHead + `","diff_scope":"layer"}`
+	wPlain := httptest.NewRecorder()
+	s.ServeHTTP(wPlain, httptest.NewRequest("POST", "/api/focus", strings.NewReader(plainBody)))
+	if wPlain.Code != 200 {
+		t.Fatalf("plain POST /api/focus = %d %s", wPlain.Code, wPlain.Body.String())
+	}
+	if cs := sess.GetComments("a.go"); len(cs) != 0 {
+		t.Fatalf("expected 0 comments without carry_forward, got %+v", cs)
+	}
+
+	// Switch back to old range, then carry forward to rebased range.
+	wBack := httptest.NewRecorder()
+	s.ServeHTTP(wBack, httptest.NewRequest("POST", "/api/focus", strings.NewReader(initBody)))
+	if wBack.Code != 200 {
+		t.Fatalf("switch back POST /api/focus = %d %s", wBack.Code, wBack.Body.String())
+	}
+
+	carryBody := `{"kind":"range","base_sha":"` + newBase + `","head_sha":"` + newHead + `","diff_scope":"layer","carry_forward":true}`
+	wCarry := httptest.NewRecorder()
+	s.ServeHTTP(wCarry, httptest.NewRequest("POST", "/api/focus", strings.NewReader(carryBody)))
+	if wCarry.Code != 200 {
+		t.Fatalf("carry_forward POST /api/focus = %d %s", wCarry.Code, wCarry.Body.String())
+	}
+	cs := sess.GetComments("a.go")
+	if len(cs) != 1 || cs[0].ID != c.ID {
+		t.Fatalf("carried comments = %+v; want %s", cs, c.ID)
+	}
+	wantKey := "range:" + newBase + ".." + newHead
+	if cs[0].StartLine != 4 || cs[0].Drifted || cs[0].FocusKey != wantKey || cs[0].HeadSHA != newHead {
+		t.Errorf("carried comment = line %d drifted=%v key=%q head=%q; want line 4 not drifted %q %q",
+			cs[0].StartLine, cs[0].Drifted, cs[0].FocusKey, cs[0].HeadSHA, wantKey, newHead)
+	}
+}

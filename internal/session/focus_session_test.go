@@ -1562,3 +1562,138 @@ func TestScopedLineCounter_LazyFileHash(t *testing.T) {
 		}
 	})
 }
+
+// TestSetFocusCarryForward_RebasedRange covers #1253: moving a plain range
+// review onto a rebased range (new base, non-ancestor head, and a file renamed
+// by the rebase) carries comments, replies, and review comments forward,
+// re-anchors lines, marks drifted threads, and updates review.json.
+func TestSetFocusCarryForward_RebasedRange(t *testing.T) {
+	dir := initTestRepo(t)
+	writeFile(t, filepath.Join(dir, "a.go"), "func Keep() {}\nfunc Edit() int {\n\treturn 1\n}\n")
+	writeFile(t, filepath.Join(dir, "old.go"), "package sample\nfunc Old() {}\n")
+	gitT(t, dir, "add", "-A")
+	gitT(t, dir, "commit", "-q", "-m", "initial")
+	oldBase := gitT(t, dir, "rev-parse", "HEAD")
+
+	gitT(t, dir, "checkout", "-q", "-b", "feat")
+	commitAt(t, dir, "a.go", "func Keep() {}\nfunc Edit() int {\n\treturn 2\n}\nfunc Stay() {}\n", "feat a")
+	oldHead := commitAt(t, dir, "old.go", "package sample\nfunc Old() {}\nfunc Added() {}\n", "feat old")
+
+	s := &Session{RepoRoot: dir, OutputDir: dir, VCS: &vcs.GitVCS{}, Branch: "feat"}
+	if err := s.SetFocus(Focus{Kind: FocusRange, BaseSHA: oldBase, HeadSHA: oldHead, DiffScope: DiffScopeLayer}); err != nil {
+		t.Fatal(err)
+	}
+	stayC, ok := s.AddComment("a.go", 5, 5, "", "stay comment", "", "r", "")
+	if !ok {
+		t.Fatal("AddComment stay failed")
+	}
+	s.AddReply("a.go", stayC.ID, "agent reply", "agent", "")
+	driftC, ok := s.AddComment("a.go", 3, 3, "", "edit comment", "", "r", "")
+	if !ok {
+		t.Fatal("AddComment drift failed")
+	}
+	renamedC, ok := s.AddComment("old.go", 3, 3, "", "renamed file comment", "", "r", "")
+	if !ok {
+		t.Fatal("AddComment old.go failed")
+	}
+	reviewC := s.AddReviewComment("overall thread", "r", "")
+	if err := s.SyncWriteFiles(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Unrelated sibling range comment must remain untouched.
+	identity := filepath.Join(dir, ".crit")
+	cjSeed, err := readCritJSONFromDisk(identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cjSeed.Files == nil {
+		cjSeed.Files = map[string]CritJSONFile{}
+	}
+	otherFile := cjSeed.Files["a.go"]
+	otherKey := fmt.Sprintf("range:%s..%s", oldHead, oldHead)
+	otherFile.Comments = append(otherFile.Comments, Comment{
+		ID: "other", Body: "unrelated", StartLine: 1, EndLine: 1, Scope: "line", DiffScope: "layer", FocusKey: otherKey,
+	})
+	cjSeed.Files["a.go"] = otherFile
+	if err := saveCritJSONToDisk(identity, cjSeed); err != nil {
+		t.Fatal(err)
+	}
+
+	// Upstream main moves forward and renames old.go -> new.go before newBase,
+	// so newBase..newHead shows M new.go rather than a rename within the branch diff.
+	gitT(t, dir, "checkout", "-q", "main")
+	gitT(t, dir, "mv", "old.go", "new.go")
+	gitT(t, dir, "commit", "-q", "-m", "main renames old.go to new.go")
+	newBase := gitT(t, dir, "rev-parse", "HEAD")
+
+	gitT(t, dir, "checkout", "-q", "-b", "feat-rebased", newBase)
+	writeFile(t, filepath.Join(dir, "a.go"), "// top 1\n// top 2\nfunc Keep() {}\nfunc Edit() int {\n\tpanic(\"changed\")\n}\nfunc Stay() {}\n")
+	writeFile(t, filepath.Join(dir, "new.go"), "// moved\npackage sample\nfunc Old() {}\nfunc Added() {}\n")
+	gitT(t, dir, "add", "-A")
+	gitT(t, dir, "commit", "-q", "-m", "rebased work")
+	newHead := gitT(t, dir, "rev-parse", "HEAD")
+
+	// Confirm pre-rebase head is no longer an ancestor of newHead.
+	if mb, err := (&vcs.GitVCS{}).MergeBaseOf(oldHead, newHead, dir); err == nil && strings.TrimSpace(mb) == oldHead {
+		t.Fatalf("expected oldHead %s not to be ancestor of newHead %s", oldHead, newHead)
+	}
+
+	s.sessionStarted.Store(1)
+	if err := s.SetFocusCarryForward(Focus{Kind: FocusRange, BaseSHA: newBase, HeadSHA: newHead, DiffScope: DiffScopeLayer}); err != nil {
+		t.Fatal(err)
+	}
+
+	wantKey := fmt.Sprintf("range:%s..%s", newBase, newHead)
+	aComments := map[string]Comment{}
+	for _, c := range s.GetComments("a.go") {
+		aComments[c.ID] = c
+	}
+	if got, ok := aComments[stayC.ID]; !ok {
+		t.Fatalf("stay comment missing; got %+v", aComments)
+	} else {
+		if got.StartLine != 7 || got.EndLine != 7 || got.Drifted {
+			t.Errorf("stay comment = lines %d-%d drifted=%v; want 7-7 not drifted", got.StartLine, got.EndLine, got.Drifted)
+		}
+		if got.FocusKey != wantKey || got.HeadSHA != newHead {
+			t.Errorf("stay comment key=%q head=%q; want %q %q", got.FocusKey, got.HeadSHA, wantKey, newHead)
+		}
+		if len(got.Replies) != 1 || got.Replies[0].Body != "agent reply" {
+			t.Errorf("stay replies = %+v; want agent reply preserved", got.Replies)
+		}
+	}
+	if got, ok := aComments[driftC.ID]; !ok {
+		t.Fatalf("drift comment missing; got %+v", aComments)
+	} else if !got.Drifted || got.FocusKey != wantKey || got.HeadSHA != newHead {
+		t.Errorf("drift comment = drifted=%v key=%q head=%q; want drifted=true %q %q", got.Drifted, got.FocusKey, got.HeadSHA, wantKey, newHead)
+	}
+	if _, leaked := aComments["other"]; leaked {
+		t.Errorf("unrelated range comment leaked into rebased focus")
+	}
+
+	newComments := s.GetComments("new.go")
+	if len(newComments) != 1 || newComments[0].ID != renamedC.ID {
+		t.Fatalf("new.go comments = %+v; want %s", newComments, renamedC.ID)
+	}
+	if newComments[0].StartLine != 4 || newComments[0].Drifted || newComments[0].FocusKey != wantKey || newComments[0].HeadSHA != newHead {
+		t.Errorf("renamed comment = line %d drifted=%v key=%q head=%q; want line 4 not drifted %q %q",
+			newComments[0].StartLine, newComments[0].Drifted, newComments[0].FocusKey, newComments[0].HeadSHA, wantKey, newHead)
+	}
+	if oldComments := s.GetComments("old.go"); len(oldComments) != 0 {
+		t.Errorf("old.go still has comments: %+v", oldComments)
+	}
+	if rc := s.GetReviewComments(); len(rc) != 1 || rc[0].ID != reviewC.ID || rc[0].FocusKey != wantKey || rc[0].HeadSHA != newHead {
+		t.Errorf("review comments = %+v; want %s with key %q", rc, reviewC.ID, wantKey)
+	}
+
+	cj, err := readCritJSONFromDisk(identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cj.Files["new.go"].Comments) != 1 || cj.Files["new.go"].Comments[0].FocusKey != wantKey {
+		t.Errorf("disk new.go comments = %+v; want focus_key %q", cj.Files["new.go"].Comments, wantKey)
+	}
+	if len(cj.Files["old.go"].Comments) != 0 {
+		t.Errorf("disk old.go still has comments: %+v", cj.Files["old.go"].Comments)
+	}
+}
