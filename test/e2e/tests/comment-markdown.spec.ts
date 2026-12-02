@@ -37,12 +37,16 @@ async function expectAccentLink(link: Locator, href: string) {
   expect(await link.evaluate(el => getComputedStyle(el).color)).not.toBe('rgb(0, 0, 238)');
 }
 
+const CODE_LINES = ['func main() {', '\tfmt.Println("hello")', '}', '', 'func other() {}'];
+
 async function expectHighlightedCode(body: Locator) {
   const codeBlock = body.locator('pre code');
   await expect(codeBlock).toBeVisible();
   // Shiki upgrades the block asynchronously; tokens carry theme colors.
   await expect(codeBlock).toHaveAttribute('data-crit-code', 'highlighted');
   await expect(codeBlock.locator('span[style*="--diffs-token"]').first()).toBeVisible();
+  // The blank line stays one blank line (toHaveText would collapse whitespace).
+  expect(await codeBlock.textContent()).toBe(CODE_LINES.join('\n'));
 }
 
 function card(scope: Locator | Page, id: string): Locator {
@@ -62,7 +66,7 @@ test.describe('Comment markdown rendering', () => {
     const hr = await addComment(request, path, 3, 'Above\n\n---\n\nBelow');
     const inline = await addComment(request, path, 5, '**bold text** and `inline code` and [a link](https://example.com)');
     const url = await addComment(request, path, 7, 'See https://example.com for details');
-    const code = await addComment(request, path, 9, 'Check this:\n```go\nfunc main() {\n\tfmt.Println("hello")\n}\n```');
+    const code = await addComment(request, path, 9, ['Check this:', '```go', ...CODE_LINES, '```'].join('\n'));
     const bareRef = await addComment(request, path, 16, `See also ${quote.id} for context`);
     const tickRef = await addComment(request, path, 18, `Related to \`${quote.id}\``);
     const missingRef = await addComment(request, path, 19, 'See c_000000 for details');
