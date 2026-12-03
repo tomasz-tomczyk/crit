@@ -5970,11 +5970,8 @@
   function buildCommentEnv(comment, filePath) {
     const env = {};
     const file = getFileByPath(filePath);
-    if (file && file.content && comment.start_line && comment.end_line && !comment.side) {
-      env.originalLines = comment.quote
-        ? comment.quote.split('\n')
-        : file.content.split('\n').slice(comment.start_line - 1, comment.end_line);
-    }
+    const originalLines = window.crit.commentCardHelpers.suggestionOriginalLines(comment, file && file.content);
+    if (originalLines) env.originalLines = originalLines;
     return env;
   }
 
