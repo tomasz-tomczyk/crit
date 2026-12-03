@@ -92,7 +92,7 @@ func RunPreview(args []string) {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
-	cfg := config.LoadConfig(cwd)
+	cfg := config.LoadProjectConfig(cwd)
 	noOpenResolved := *noOpen || cfg.NoOpen
 	quietResolved := *quiet || cfg.Quiet
 
