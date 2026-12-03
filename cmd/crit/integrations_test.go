@@ -724,7 +724,7 @@ func TestDetectPresentAgents_BinaryOnPath(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		// Ambiguous names need a matching --version (stub scripts need sh).
 		writeStubBinary(t, bin, "gemini", "gemini protocol client 0.1")
-		writeStubBinary(t, bin, "grok", "grok 1.0 by xAI")
+		writeStubBinary(t, bin, "grok", "grok 0.2.5 (abc1234) [stable]")
 	}
 
 	got := detectPresentAgents(homeDir)
@@ -998,4 +998,37 @@ func TestPrintMissingHints(t *testing.T) {
 			t.Errorf("expected 2, got %d", n)
 		}
 	})
+}
+
+func TestDetectPresentAgents_GrokVersionFixtures(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("test uses shell scripts")
+	}
+	// Captured format from the official Grok version formatter. Keep HOME
+	// empty: a nonempty .grok would hide a broken binary version probe.
+	fixtures := []struct {
+		name   string
+		output string
+		want   bool
+	}{
+		{"stable", "grok 0.2.5 (abc1234) [stable]", true},
+		{"alpha", "grok 0.1.220-alpha.2 (def0) [alpha]", true},
+		{"without-channel", "grok 0.2.5 (abc1234)", true},
+		{"plain", "grok 0.2.5", true},
+		{"unrelated", "grok pattern matcher 1.0 by xAI", false},
+		{"name-only", "grok", false},
+		{"wrong-prefix", "other-grok 0.2.5", false},
+		{"missing-patch", "grok 0.2", false},
+		{"extra-line", "grok 0.2.5\nnot the version output", false},
+	}
+	for _, fixture := range fixtures {
+		t.Run(fixture.name, func(t *testing.T) {
+			bin := isolateAgentPATH(t)
+			writeStubBinary(t, bin, "grok", fixture.output)
+			got := slices.Contains(detectPresentAgents(t.TempDir()), "grok")
+			if got != fixture.want {
+				t.Fatalf("Grok detection for %q = %v, want %v", fixture.output, got, fixture.want)
+			}
+		})
+	}
 }

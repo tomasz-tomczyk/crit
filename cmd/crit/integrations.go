@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -570,7 +571,7 @@ var agentProbes = []agentProbe{
 	{"pi", []string{"pi"}, []string{".pi"}, "inflection"},
 	{"hermes", []string{"hermes"}, []string{".hermes"}, "hermes-ai"},
 	{"gemini", []string{"gemini"}, []string{".gemini"}, "google"},
-	{"grok", []string{"grok"}, []string{".grok"}, "xai"},
+	{"grok", []string{"grok"}, []string{".grok"}, "grok"},
 	{"ampcode", []string{"amp"}, []string{".config/amp"}, ""},
 }
 
@@ -613,8 +614,14 @@ func detectPresentAgents(homeDir string) []string {
 	return present
 }
 
+// Grok's CLI prints its name, version, optional commit and release channel,
+// not the vendor name. Anchor the whole output so unrelated grok tools do not
+// pass just because they mention Grok or xAI.
+var grokVersionPattern = regexp.MustCompile(`^grok [0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?(?: \([0-9a-fA-F]+\))?(?: \[(?:stable|alpha|enterprise)\])?$`)
+
 // confirmBinaryVersion runs "<bin> --version" with a short timeout and checks
-// whether the output contains the expected substring (case-insensitive). This
+// whether the output contains the expected substring (case-insensitive), or
+// matches the Grok CLI version format when expected is "grok". This
 // prevents false positives from unrelated binaries that share an ambiguous name.
 // Returns false if the binary doesn't support --version, times out, or the
 // output doesn't contain the expected string.
@@ -624,6 +631,9 @@ func confirmBinaryVersion(bin, expected string) bool {
 	out, err := exec.CommandContext(ctx, bin, "--version").CombinedOutput()
 	if err != nil {
 		return false
+	}
+	if expected == "grok" {
+		return grokVersionPattern.MatchString(strings.TrimSpace(string(out)))
 	}
 	return strings.Contains(strings.ToLower(string(out)), strings.ToLower(expected))
 }
