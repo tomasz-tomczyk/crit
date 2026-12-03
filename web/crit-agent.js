@@ -72,9 +72,15 @@
     // from the app origin for postMessage trust, but credential-less CSS
     // fetches to that origin 302 behind SSO. Local live mode needs the
     // fallback — the iframe document is the user app, CSS is on the API port.
+    // Single-page apps often answer unknown paths with their HTML shell
+    // (200 text/html), so only a CSS response counts; anything else falls
+    // back to the API origin.
     function loadMarkerCss(url) {
       return fetch(url, { credentials: 'omit' })
-        .then(function (res) { return res.ok ? res.text() : Promise.reject(); });
+        .then(function (res) {
+          var type = (res.headers && res.headers.get('content-type')) || '';
+          return res.ok && /\btext\/css\b/i.test(type) ? res.text() : Promise.reject();
+        });
     }
     function injectMarkerCss(css) {
       if (!css) return;

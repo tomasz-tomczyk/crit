@@ -58,6 +58,11 @@ test.describe('live-mode panel pin-card activation', () => {
     await expect.poll(
       () => getIframe(page).locator('body').evaluate(() => window.scrollY),
     ).toBeGreaterThan(0);
+    // The marker stylesheet loaded even though the app answered its relative
+    // URL with HTML, so the highlight is actually drawn.
+    await expect.poll(
+      () => target.evaluate((element) => getComputedStyle(element).outlineStyle),
+    ).toBe('solid');
     // The highlight stays so the reviewer can see what the comment is about,
     // and ends when they click in the page.
     await page.waitForTimeout(1_500);
