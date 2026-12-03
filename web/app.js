@@ -1493,6 +1493,14 @@
       });
       document.getElementById('branchContext').appendChild(headerCopyBtn);
     }
+    // Repo name in front of the branch (or file) so reviews of same-named
+    // branches in different repos can be told apart (#1251).
+    if (session.repo_name) {
+      const repoNameEl = document.getElementById('repoName');
+      repoNameEl.textContent = session.repo_name;
+      repoNameEl.title = session.cwd || session.repo_name;
+      repoNameEl.hidden = false;
+    }
 
     // PR overview panel toggle
     if (configRes.pr_url && configRes.pr_number) {
@@ -1560,9 +1568,13 @@
     }
 
     updateHeaderRound();
-    setDocumentTitle(session.mode === 'git'
-      ? 'Crit — ' + (session.branch || 'review')
-      : 'Crit — ' + (session.files || []).map(f => f.path).join(', '));
+    setDocumentTitle(window.crit.formatReviewTitle({
+      git: session.mode === 'git',
+      repoName: session.repo_name,
+      label: session.mode === 'git'
+        ? session.branch
+        : (session.files || []).map(f => f.path).join(', '),
+    }));
 
     files = await loadAllFileData(session.files || [], currentFileDataScope());
     hiddenUnresolved = session.hidden_unresolved || 0;

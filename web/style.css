@@ -53,6 +53,9 @@ body {
   display: flex;
   align-items: center;
   gap: 12px;
+  /* The compare rail (repo and branch names) gives up width, so the
+     buttons on the right keep their size and don't wrap. */
+  min-width: 0;
 }
 
 .header-title {
@@ -109,6 +112,17 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Repo name before the branch (#1251), muted. It truncates along with the
+   branch name when the header is tight; the buttons keep their size. */
+.header-chip.header-context .header-repo-name {
+  color: var(--crit-fg-muted);
+  flex: 0 1 auto;
+  min-width: 6ch;
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.header-chip.header-context .header-repo-name[hidden] { display: none; }
 .branch-icon {
   display: flex;
   align-items: center;
@@ -338,6 +352,7 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-shrink: 0;
 }
 
 .viewed-count {
