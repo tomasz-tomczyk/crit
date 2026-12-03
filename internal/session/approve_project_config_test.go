@@ -94,13 +94,13 @@ func approveFromSubfolder(t *testing.T, binary, projectConfig string) string {
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start crit: %v", err)
 	}
+	t.Cleanup(func() { _ = cmd.Process.Kill() })
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 
 	entry := waitForDaemonSession(t, homeDir, subDir)
 	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		if proc, err := os.FindProcess(entry.PID); err == nil {
+		if proc, err := os.FindProcess(entry.PID); err == nil && processExists(proc) {
 			_ = proc.Kill()
 		}
 	})
