@@ -58,7 +58,56 @@ test.describe('live-mode panel pin-card activation', () => {
     await expect.poll(
       () => getIframe(page).locator('body').evaluate(() => window.scrollY),
     ).toBeGreaterThan(0);
-    await expect(target).not.toHaveClass(/crit-live-pending-highlight/, { timeout: 3_000 });
+    // The highlight stays so the reviewer can see what the comment is about,
+    // and ends when they click in the page.
+    await page.waitForTimeout(1_500);
+    await expect(target).toHaveClass(/crit-live-pending-highlight/);
+    await getIframe(page).locator('body').click({ position: { x: 5, y: 5 } });
+    await expect(target).not.toHaveClass(/crit-live-pending-highlight/);
+  });
+
+  test('Esc ends a pin card highlight', async ({ page, request }) => {
+    const pin = await seedLivePin(request, 'Esc root pin', {
+      pathname: '/',
+      css_selector: '#primary-btn',
+      tag_chain: ['BUTTON'],
+      accessible_name: 'Primary',
+      role: 'button',
+      outer_html: '<button id="primary-btn">Primary</button>',
+    });
+    await waitForAgentReady(page);
+
+    const card = page.locator(`.comment-card[data-id="${pin.id}"]`);
+    await card.click();
+    const target = getIframe(page).locator('#primary-btn');
+    await expect(target).toHaveClass(/crit-live-pending-highlight/);
+    await page.keyboard.press('Escape');
+    await expect(target).not.toHaveClass(/crit-live-pending-highlight/);
+  });
+
+  test('a pin card waits for a target that renders after the page loads', async ({ page, request }) => {
+    const pin = await seedLivePin(request, 'Late target pin', {
+      pathname: '/',
+      css_selector: '#late-target',
+      tag_chain: ['BUTTON'],
+      accessible_name: 'Late',
+      role: 'button',
+      outer_html: '<button id="late-target">Late</button>',
+    });
+    await waitForAgentReady(page);
+
+    const card = page.locator(`.comment-card[data-id="${pin.id}"]`);
+    await card.click();
+    // Render the target after the click, like an app that fetches data first.
+    await getIframe(page).locator('body').evaluate((body) => {
+      setTimeout(() => {
+        const late = document.createElement('button');
+        late.id = 'late-target';
+        late.textContent = 'Late';
+        body.appendChild(late);
+      }, 1_500);
+    });
+    await expect(getIframe(page).locator('#late-target')).toHaveClass(/crit-live-pending-highlight/, { timeout: 5_000 });
   });
 
   test('clicking a pin card on another route waits for load, then highlights its target', async ({ page, request }) => {
