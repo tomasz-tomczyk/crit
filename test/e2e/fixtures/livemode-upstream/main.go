@@ -51,6 +51,13 @@ func main() {
 }
 
 func registerRoot(mux *http.ServeMux) {
+	// Like a single-page app's catch-all route, answer the agent's relative
+	// marker stylesheet request with the HTML shell, so the agent must fall
+	// back to the API origin instead of injecting HTML as CSS.
+	mux.HandleFunc("/agent-marker.css", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, rootHTML)
+	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)

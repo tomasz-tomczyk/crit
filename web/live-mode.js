@@ -1865,7 +1865,6 @@
   }
   state.pendingPinId = parsePinFragment();
   state.pendingFlashOnLoad = false;
-  state.pendingCardHighlightClear = false;
   state.resolutionCache = state.resolutionCache || {};
   state.currentRound = state.currentRound || 1;
   state.openPin = state.openPin || null;
@@ -2648,29 +2647,17 @@
   // /api/session at install time; SSE live-round-start handles bumps.
 
   // ---- deep-link activation ----
-  var cardHighlightTimer = null;
   function performFlashAndScroll(pin) {
     if (!pin || !pin.id) return;
-    var clearCardHighlight = state.pendingCardHighlightClear;
-    state.pendingCardHighlightClear = false;
-    if (cardHighlightTimer) {
-      clearTimeout(cardHighlightTimer);
-      cardHighlightTimer = null;
-      try { postToAgent({ type: 'clear-highlight' }); } catch (_) { /* noop */ }
-    }
     var threadScrollAPI = window.crit && window.crit.live && window.crit.live.threadScroll;
     if (threadScrollAPI && threadScrollAPI.scrollThreadToPin) {
       try { threadScrollAPI.scrollThreadToPin(document, pin.id); } catch (_) { /* noop */ }
     }
     var anchor = pin.dom_anchor || pin.domAnchor;
     if (anchor && anchor.css_selector) {
+      // The agent keeps this highlight until the reviewer clicks in the
+      // page, presses Esc, or opens another comment.
       try { postToAgent({ type: 'keep-highlight', selector: anchor.css_selector, scroll: true }); } catch (_) { /* noop */ }
-      if (clearCardHighlight) {
-        cardHighlightTimer = setTimeout(function () {
-          try { postToAgent({ type: 'clear-highlight' }); } catch (_) { /* noop */ }
-          cardHighlightTimer = null;
-        }, 1000);
-      }
     }
     try { postToAgent({ type: 'flash-marker', pin_id: pin.id }); } catch (_) { /* noop */ }
     state.openPin = pin;
@@ -2691,7 +2678,6 @@
       announceLive('Pin ' + pinId + ' not found.');
       state.pendingPinId = null;
       state.pendingFlashOnLoad = false;
-      state.pendingCardHighlightClear = false;
       return;
     }
     var targetPath = pinPath(pin);
@@ -2724,7 +2710,6 @@
     if (!pin || !pin.id) return;
     state.pendingPinId = pin.id;
     state.pendingFlashOnLoad = false;
-    state.pendingCardHighlightClear = true;
     activatePendingPinId();
   }
   state.openPinAndFocus = openPinAndFocus;
@@ -2755,6 +2740,19 @@
     }
   }
   state.openPin_ = state.openPin_ || openPin;
+
+  // ============================================================
+  // Esc in the chrome ends a navigation highlight (a comment card or
+  // deep-link). Inputs and the composer keep their own Esc handling.
+  // ============================================================
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Escape' || ev.defaultPrevented) return;
+    var t = ev.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    var composer = document.querySelector('.crit-live-composer-host');
+    if (composer && composer.dataset.active) return;
+    try { postToAgent({ type: 'clear-highlight' }); } catch (_) { /* noop */ }
+  });
 
   // ============================================================
   // Esc cancels re-anchor (chrome side).
