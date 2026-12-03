@@ -3268,9 +3268,10 @@ type SessionInfo struct {
 	Files           []SessionFileInfo `json:"files"`
 	ReviewComments  []Comment         `json:"review_comments"`
 	Cwd             string            `json:"cwd,omitempty"`
-	// RepoName is the base name of the repository root (or of the working
-	// directory outside a repository). The page shows it in the header and
-	// the tab title. Empty for plan sessions, whose root is crit's own folder.
+	// RepoName is the base name of the repository root. Outside a repository
+	// it is the folder of the first file (files mode) or the working
+	// directory (live and preview). The page shows it in the header and the
+	// tab title. Empty for plan sessions, whose root is crit's own folder.
 	RepoName         string `json:"repo_name,omitempty"`
 	SessionKey       string `json:"session_key,omitempty"`
 	Focus            Focus  `json:"focus"`
