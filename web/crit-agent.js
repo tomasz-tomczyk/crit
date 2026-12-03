@@ -104,9 +104,12 @@
     if (!state.overlay || !markersAPI) return;
     var markers = [];
     state.overlay.markersById.forEach(function (m) {
-      if (m.status === 'resolved' || m.status === 'drifted-recoverable') {
-        markers.push({ target: m.element || null, el: m.el });
-      }
+      var placed = m.status === 'resolved' || m.status === 'drifted-recoverable';
+      // A pin whose element is not on the page has no position; hide its
+      // marker rather than stacking it at the page origin. The chrome lists
+      // drifted pins in its tray.
+      if (m.el) m.el.hidden = !placed;
+      if (placed) markers.push({ target: m.element || null, el: m.el });
     });
     markersAPI.applyRects(markers, window);
   }
@@ -127,11 +130,28 @@
     repositionResolvedPins();
   }
 
+  // Apps that render after load (data fetched once the route mounts) add
+  // their elements in many small mutation batches, none over the full
+  // re-resolve budget. Re-check pins that are not on the page yet on each
+  // drain, and run the full resolve (which reports to the chrome) only when
+  // one of them now resolves.
+  function driftedPinsNowResolve() {
+    if (!state.overlay || !utils || !utils.resolvePin) return false;
+    var pathname = window.location.pathname;
+    var found = false;
+    state.overlay.markersById.forEach(function (m) {
+      if (found || m.status !== 'drifted' || !m.anchor) return;
+      if (m.anchor.pathname && m.anchor.pathname !== pathname) return;
+      if (utils.resolvePin(m.anchor, document).status !== 'drifted') found = true;
+    });
+    return found;
+  }
+
   function startMutationLoop() {
     if (!batcherAPI || !batcherAPI.MutationBatcher) return;
     var batcher = new batcherAPI.MutationBatcher({
       onDrain: function (count, fullReresolve) {
-        if (fullReresolve) resolveAllPins();
+        if (fullReresolve || driftedPinsNowResolve()) resolveAllPins();
         else repositionResolvedPins();
       },
     });

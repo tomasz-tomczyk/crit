@@ -4,6 +4,7 @@ import {
   getIframe,
   openPinComposer,
   openPinComposerNoNav,
+  seedLivePin,
   setIframeRoute,
   waitForAgentReady,
 } from './livemode-helpers';
@@ -328,3 +329,41 @@ test.describe('live-mode markers — drift PUT guard for current-round pins', ()
   });
 });
 
+test.describe('live-mode markers — targets that render after load', () => {
+  test.beforeEach(async ({ request }) => {
+    await clearAllLivePins(request);
+  });
+
+  test('a marker stays hidden until its target renders, then sits on it', async ({ page, request }) => {
+    const pin = await seedLivePin(request, 'Late marker pin', {
+      pathname: '/',
+      css_selector: '#late-marker-target',
+      tag_chain: ['BUTTON'],
+      accessible_name: 'Late marker',
+      role: 'button',
+      outer_html: '<button id="late-marker-target">Late marker</button>',
+    });
+    await waitForAgentReady(page);
+    const iframe = getIframe(page);
+    const marker = iframe.locator(`#crit-marker-root .crit-live-marker[data-pin-id="${pin.id}"]`);
+    await expect(marker).toBeHidden();
+
+    // A small DOM insert, well under the full re-resolve budget, like an app
+    // rendering a section once its data arrives.
+    await iframe.locator('body').evaluate((body) => {
+      const late = document.createElement('button');
+      late.id = 'late-marker-target';
+      late.textContent = 'Late marker';
+      late.style.margin = '200px 0 0 300px';
+      body.appendChild(late);
+    });
+
+    await expect(marker).toBeVisible();
+    await expect.poll(async () => {
+      const m = await marker.boundingBox();
+      const t = await iframe.locator('#late-marker-target').boundingBox();
+      if (!m || !t) return Infinity;
+      return Math.max(Math.abs(m.x - t.x), Math.abs(m.y - t.y));
+    }).toBeLessThan(40);
+  });
+});

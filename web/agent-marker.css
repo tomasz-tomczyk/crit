@@ -14,6 +14,10 @@
   user-select: none;
   cursor: pointer;
 }
+.crit-live-marker[hidden] {
+  display: none !important;
+}
+
 .crit-live-marker:focus-visible {
   outline: 2px solid var(--crit-live-marker-focus-ring, #fbbf24);
   outline-offset: 2px;
