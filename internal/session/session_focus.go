@@ -894,6 +894,7 @@ func (s *Session) buildFilesForWorkingTree(v vcs.VCS, repoRoot string) ([]*FileE
 			fmt.Fprintf(os.Stderr, "Warning: numstat failed: %v\n", nsErr)
 		}
 	}
+	diffs := batchDiffs(v, eagerDiffPaths(changes), baseRef, repoRoot)
 	out := make([]*FileEntry, 0, len(changes))
 	for i, fc := range changes {
 		fe := &FileEntry{
@@ -909,7 +910,7 @@ func (s *Session) buildFilesForWorkingTree(v vcs.VCS, repoRoot string) ([]*FileE
 			out = append(out, fe)
 			continue
 		}
-		if !populateEagerFile(fe, fc, baseRef, repoRoot, v) {
+		if !populateEagerFile(fe, fc, baseRef, repoRoot, v, diffs) {
 			continue
 		}
 		out = append(out, fe)

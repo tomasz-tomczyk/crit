@@ -1633,6 +1633,101 @@ func ParseUnifiedDiff(diff string) []DiffHunk {
 	return hunks
 }
 
+// splitGitDiffByFile splits `diff --git` output that covers several files
+// into one chunk per file, for ParseUnifiedDiff. Each chunk is keyed by the
+// file's path on the new side, or the old side for a deletion. A chunk whose
+// path can't be read (a rename with no content change) is left out.
+func splitGitDiffByFile(out string) map[string]string {
+	chunks := map[string]string{}
+	var cur []string
+	flush := func() {
+		if len(cur) == 0 {
+			return
+		}
+		if p := gitDiffChunkPath(cur); p != "" {
+			chunks[p] = strings.Join(cur, "\n") + "\n"
+		}
+		cur = nil
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "diff --git ") {
+			flush()
+			cur = []string{line}
+			continue
+		}
+		if cur != nil {
+			cur = append(cur, line)
+		}
+	}
+	flush()
+	return chunks
+}
+
+// gitDiffChunkPath reads a file's path from its chunk of `diff --git` output:
+// the +++ line, else the --- line (deletion), else the header (binary or
+// mode-only changes have no ---/+++ lines).
+func gitDiffChunkPath(lines []string) string {
+	var oldPath, newPath string
+	for _, line := range lines[1:] {
+		if strings.HasPrefix(line, "@@") {
+			break
+		}
+		if p, ok := strings.CutPrefix(line, "+++ "); ok {
+			newPath = gitDiffSidePath(p, "b/")
+		} else if p, ok := strings.CutPrefix(line, "--- "); ok {
+			oldPath = gitDiffSidePath(p, "a/")
+		}
+	}
+	if newPath != "" {
+		return newPath
+	}
+	if oldPath != "" {
+		return oldPath
+	}
+	return gitDiffHeaderPath(strings.TrimPrefix(lines[0], "diff --git "))
+}
+
+// gitDiffSidePath strips prefix ("a/" or "b/") from one side's path, undoing
+// git's C-style quoting first. It returns "" for /dev/null.
+func gitDiffSidePath(s, prefix string) string {
+	s = strings.TrimRight(s, "\t\r")
+	if strings.HasPrefix(s, `"`) {
+		u, err := strconv.Unquote(s)
+		if err != nil {
+			return ""
+		}
+		s = u
+	}
+	p, ok := strings.CutPrefix(s, prefix)
+	if !ok {
+		return ""
+	}
+	return p
+}
+
+// gitDiffHeaderPath reads the path from the "a/X b/X" part of a diff --git
+// header. Unquoted, a path may itself contain " b/", so only the form where
+// both sides name the same path is read.
+func gitDiffHeaderPath(rest string) string {
+	rest = strings.TrimRight(rest, "\r")
+	if strings.HasPrefix(rest, `"`) {
+		q, err := strconv.QuotedPrefix(rest)
+		if err != nil {
+			return ""
+		}
+		return gitDiffSidePath(strings.TrimPrefix(rest[len(q):], " "), "b/")
+	}
+	if len(rest)%2 == 0 {
+		return ""
+	}
+	half := (len(rest) - 1) / 2
+	a, b := rest[:half], rest[half+1:]
+	if rest[half] != ' ' || !strings.HasPrefix(a, "a/") || !strings.HasPrefix(b, "b/") || a[2:] != b[2:] {
+		return ""
+	}
+	return b[2:]
+}
+
 // WorkingTreeFingerprint returns a string representing the current working tree state.
 // Compare consecutive calls to detect changes.
 func WorkingTreeFingerprint() string {

@@ -804,7 +804,9 @@ func populateLazyFile(fe *FileEntry, fc vcs.FileChange, numstats map[string]vcs.
 // populateEagerFile reads content and computes diffs for a file loaded at startup.
 // The vcs parameter is used for computing diffs; pass nil to fall back to
 // the git package-level functions.
-func populateEagerFile(fe *FileEntry, fc vcs.FileChange, baseRef, root string, vc vcs.VCS) bool {
+// diffs holds hunks batchDiffs already computed, keyed by path; a file not in
+// it is diffed on its own.
+func populateEagerFile(fe *FileEntry, fc vcs.FileChange, baseRef, root string, vc vcs.VCS, diffs map[string][]vcs.DiffHunk) bool {
 	if fc.Status != "deleted" {
 		data, err := os.ReadFile(fe.AbsPath)
 		if err != nil {
@@ -818,7 +820,7 @@ func populateEagerFile(fe *FileEntry, fc vcs.FileChange, baseRef, root string, v
 		if fc.Status == "added" || fc.Status == "untracked" {
 			fe.DiffHunks = vcs.FileDiffUnifiedNewFile(fe.Content)
 		} else {
-			populateEagerFileDiff(fe, fc, baseRef, root, vc)
+			populateEagerFileDiff(fe, fc, baseRef, root, vc, diffs)
 		}
 	}
 
@@ -827,13 +829,54 @@ func populateEagerFile(fe *FileEntry, fc vcs.FileChange, baseRef, root string, v
 }
 
 // populateEagerFileDiff computes diff hunks for an eager-loaded file.
-func populateEagerFileDiff(fe *FileEntry, fc vcs.FileChange, baseRef, root string, vc vcs.VCS) {
+func populateEagerFileDiff(fe *FileEntry, fc vcs.FileChange, baseRef, root string, vc vcs.VCS, diffs map[string][]vcs.DiffHunk) {
+	if hunks, ok := diffs[fc.Path]; ok {
+		fe.DiffHunks = hunks
+		return
+	}
 	hunks, err := diffHunksForFile(fc.Path, fc.OldPath, fc.Status, baseRef, root, false, vc)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: diff failed for %s: %v\n", fc.Path, err)
 	} else {
 		fe.DiffHunks = hunks
 	}
+}
+
+// eagerDiffPaths lists the files of changes that populateEagerFile diffs
+// through the VCS: the eager ones that are neither new nor deleted, leaving
+// out renames with an old path, which take the rename-aware git diff.
+func eagerDiffPaths(changes []vcs.FileChange) []string {
+	var paths []string
+	for i, fc := range changes {
+		if len(changes) > lazyFileThreshold && i >= lazyFileThreshold {
+			break
+		}
+		switch {
+		case fc.Status == "deleted", fc.Status == "added", fc.Status == "untracked":
+		case fc.Status == "renamed" && fc.OldPath != "":
+		default:
+			paths = append(paths, fc.Path)
+		}
+	}
+	return paths
+}
+
+// batchDiffs diffs paths against baseRef in one call when the backend offers
+// it (vcs.BatchFileDiffer), as jj does: each jj command snapshots the working
+// copy, so one command per file dominates startup on a large repo. It returns
+// nil when the backend has no batch diff or the call fails; any path missing
+// from the result is diffed on its own.
+func batchDiffs(v vcs.VCS, paths []string, baseRef, root string) map[string][]vcs.DiffHunk {
+	bd, ok := v.(vcs.BatchFileDiffer)
+	if !ok || len(paths) == 0 {
+		return nil
+	}
+	diffs, err := bd.FileDiffsUnifiedCtx(context.Background(), paths, baseRef, root, false)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: batched diff failed, diffing files one at a time: %v\n", err)
+		return nil
+	}
+	return diffs
 }
 
 // NewSessionFromGit creates a session by auto-detecting changed files via git.
@@ -1001,6 +1044,7 @@ func newGitSession(v vcs.VCS, ignorePatterns []string, requireChanges bool) (*Se
 		}
 	}
 
+	diffs := batchDiffs(v, eagerDiffPaths(changes), baseRef, root)
 	for i, fc := range changes {
 		absPath := filepath.Join(root, fc.Path)
 		fe := &FileEntry{
@@ -1014,7 +1058,7 @@ func newGitSession(v vcs.VCS, ignorePatterns []string, requireChanges bool) (*Se
 
 		if len(changes) > lazyFileThreshold && i >= lazyFileThreshold {
 			populateLazyFile(fe, fc, numstats, true)
-		} else if !populateEagerFile(fe, fc, baseRef, root, v) {
+		} else if !populateEagerFile(fe, fc, baseRef, root, v, diffs) {
 			continue
 		}
 		s.Files = append(s.Files, fe)

@@ -3,8 +3,10 @@ package vcs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -627,7 +629,8 @@ func TestJJFileset(t *testing.T) {
 
 // fakeJJLogging puts a POSIX jj shim first on PATH that appends each
 // subcommand line to a log, answers `log` with commitID, and answers `diff`
-// with a one-line change to the requested file. It returns the log path.
+// with a one-line change to each requested file, except files whose name
+// contains "nodiff". It returns the log path.
 func fakeJJLogging(t *testing.T, commitID string) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -646,9 +649,13 @@ echo "$*" >> "` + logPath + `"
 case "$1" in
   log) echo "` + commitID + `" ;;
   diff)
-    for last; do :; done
-    f=${last#file:}; f=$(echo "$f" | tr -d '"')
-    printf '%s\n' "diff --git a/$f b/$f" "--- a/$f" "+++ b/$f" "@@ -1 +1 @@" "-old" "+new" ;;
+    while [ $# -gt 0 ] && [ "$1" != "--" ]; do shift; done
+    shift
+    for a; do
+      f=${a#file:}; f=$(echo "$f" | tr -d '"')
+      case "$f" in *nodiff*) continue ;; esac
+      printf '%s\n' "diff --git a/$f b/$f" "--- a/$f" "+++ b/$f" "@@ -1 +1 @@" "-old $f" "+new $f"
+    done ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
 `
@@ -736,5 +743,70 @@ func TestJJVCS_FileDiffUnifiedResolvesBaseOncePerSession(t *testing.T) {
 	}
 	if n := countFakeJJCalls(t, logPath, "diff --git"); n != len(files) {
 		t.Errorf("jj diff --git ran %d times, want %d", n, len(files))
+	}
+}
+
+func TestJJVCS_FileDiffsUnifiedCtxRunsOneDiff(t *testing.T) {
+	const base = "89abcdef0123456789abcdef0123456789abcdef"
+	logPath := fakeJJLogging(t, base)
+	dir := t.TempDir()
+	j := &JJVCS{}
+
+	files := []string{"a.go", "b.go", "app/(group)/[id].tsx", "d.go", "e.go"}
+	got, err := j.FileDiffsUnifiedCtx(context.Background(), files, base, dir, false)
+	if err != nil {
+		t.Fatalf("FileDiffsUnifiedCtx: %v", err)
+	}
+	if n := countFakeJJCalls(t, logPath, "diff --git"); n != 1 {
+		t.Errorf("jj diff --git ran %d times for %d files, want 1", n, len(files))
+	}
+	if n := countFakeJJCalls(t, logPath, "log"); n > 1 {
+		t.Errorf("jj log ran %d times, want at most 1 (one base lookup)", n)
+	}
+	for _, f := range files {
+		want, err := j.FileDiffUnifiedCtx(context.Background(), f, base, dir, false)
+		if err != nil {
+			t.Fatalf("FileDiffUnifiedCtx(%s): %v", f, err)
+		}
+		if len(want) != 1 || !reflect.DeepEqual(got[f], want) {
+			t.Errorf("%s: batched hunks %+v, want %+v (the single-file diff)", f, got[f], want)
+		}
+	}
+}
+
+// A file the batched output has no chunk for is left out, so the caller
+// diffs it on its own.
+func TestJJVCS_FileDiffsUnifiedCtxOmitsFilesWithoutAChunk(t *testing.T) {
+	const base = "89abcdef0123456789abcdef0123456789abcdef"
+	fakeJJLogging(t, base)
+	got, err := (&JJVCS{}).FileDiffsUnifiedCtx(context.Background(), []string{"a.go", "nodiff.go"}, base, t.TempDir(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got["a.go"]; !ok {
+		t.Error("a.go missing from the batch result")
+	}
+	if _, ok := got["nodiff.go"]; ok {
+		t.Error("nodiff.go is in the batch result, want it left out for the caller to diff alone")
+	}
+}
+
+// More paths than one command takes are split across several jj diffs.
+func TestJJVCS_FileDiffsUnifiedCtxSplitsLongPathLists(t *testing.T) {
+	const base = "89abcdef0123456789abcdef0123456789abcdef"
+	logPath := fakeJJLogging(t, base)
+	files := make([]string, jjBatchDiffMaxPaths+1)
+	for i := range files {
+		files[i] = fmt.Sprintf("f%03d.go", i)
+	}
+	got, err := (&JJVCS{}).FileDiffsUnifiedCtx(context.Background(), files, base, t.TempDir(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(files) {
+		t.Errorf("got hunks for %d files, want %d", len(got), len(files))
+	}
+	if n := countFakeJJCalls(t, logPath, "diff --git"); n != 2 {
+		t.Errorf("jj diff --git ran %d times, want 2", n)
 	}
 }

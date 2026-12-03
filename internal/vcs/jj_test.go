@@ -1,9 +1,11 @@
 package vcs
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -258,4 +260,53 @@ func stringTrimSpace(s string) string {
 		s = s[1:]
 	}
 	return s
+}
+
+// Against real jj, one batched diff gives each file the same hunks as diffing
+// it alone, including paths jj or git might quote or that contain " b/".
+func TestJJVCS_FileDiffsUnifiedCtxMatchesSingleFileDiffs(t *testing.T) {
+	work := initTestJJCloneWithOriginMain(t)
+	paths := []string{
+		"app.txt",
+		"app/(group)/[id].tsx",
+		"with space.txt",
+		"x b/y.txt",
+		"café.txt",
+	}
+	for _, p := range paths[1:] {
+		full := filepath.Join(work, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("one\ntwo\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runJJWithUser(t, work, "commit", "-m", "base for batch test")
+	base := runJJ(t, work, "log", "-r", "@-", "--no-graph", "-T", "commit_id")
+	for _, p := range paths {
+		if err := os.WriteFile(filepath.Join(work, filepath.FromSlash(p)), []byte("one\nchanged "+p+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	j := &JJVCS{}
+	got, err := j.FileDiffsUnifiedCtx(context.Background(), paths, base, work, false)
+	if err != nil {
+		t.Fatalf("FileDiffsUnifiedCtx: %v", err)
+	}
+	for _, p := range paths {
+		want, err := j.FileDiffUnifiedCtx(context.Background(), p, base, work, false)
+		if err != nil {
+			t.Fatalf("FileDiffUnifiedCtx(%s): %v", p, err)
+		}
+		if len(want) == 0 {
+			t.Fatalf("%s: single-file diff is empty; the fixture didn't change it", p)
+		}
+		if h, ok := got[p]; !ok {
+			t.Errorf("%s: missing from the batch result", p)
+		} else if !reflect.DeepEqual(h, want) {
+			t.Errorf("%s: batched hunks %+v, want %+v", p, h, want)
+		}
+	}
 }

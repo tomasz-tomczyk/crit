@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
@@ -1966,4 +1967,70 @@ func TestCommitLogBody(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSplitGitDiffByFile(t *testing.T) {
+	hunk := []string{"@@ -1 +1 @@", "-old", "+new"}
+	chunk := func(header string, lines ...string) string {
+		return strings.Join(append(append([]string{header}, lines...), hunk...), "\n")
+	}
+	tests := []struct {
+		name string
+		in   string
+		want []string // paths expected as keys
+	}{
+		{"modified", chunk("diff --git a/x.go b/x.go", "index 1..2 100644", "--- a/x.go", "+++ b/x.go"), []string{"x.go"}},
+		{"added", chunk("diff --git a/n.go b/n.go", "new file mode 100644", "--- /dev/null", "+++ b/n.go"), []string{"n.go"}},
+		{"deleted", chunk("diff --git a/d.go b/d.go", "deleted file mode 100644", "--- a/d.go", "+++ /dev/null"), []string{"d.go"}},
+		{"renamed with changes", chunk("diff --git a/old.go b/new.go", "rename from old.go", "rename to new.go", "--- a/old.go", "+++ b/new.go"), []string{"new.go"}},
+		{"rename without changes is dropped", "diff --git a/old.go b/new.go\nrename from old.go\nrename to new.go\n", nil},
+		{"binary", "diff --git a/img.png b/img.png\nindex 1..2 100644\nBinary files a/img.png and b/img.png differ\n", []string{"img.png"}},
+		{"path containing ' b/'", chunk("diff --git a/x b/y.go b/x b/y.go", "--- a/x b/y.go", "+++ b/x b/y.go"), []string{"x b/y.go"}},
+		{"mode-only with ' b/' in path", "diff --git a/x b/y.sh b/x b/y.sh\nold mode 100644\nnew mode 100755\n", []string{"x b/y.sh"}},
+		{"quoted path", chunk(`diff --git "a/caf\303\251.go" "b/caf\303\251.go"`, `--- "a/caf\303\251.go"`, `+++ "b/caf\303\251.go"`), []string{"café.go"}},
+		{"quoted binary header", "diff --git \"a/t\\tab.png\" \"b/t\\tab.png\"\nBinary files differ\n", []string{"t\tab.png"}},
+		{"fileset operator characters", chunk("diff --git a/app/(group)/[id].tsx b/app/(group)/[id].tsx", "--- a/app/(group)/[id].tsx", "+++ b/app/(group)/[id].tsx"), []string{"app/(group)/[id].tsx"}},
+		{"added line that looks like a header", "diff --git a/m.md b/m.md\n--- a/m.md\n+++ b/m.md\n@@ -1 +1 @@\n-x\n+++ b/other.md\n", []string{"m.md"}},
+		{
+			"several files",
+			chunk("diff --git a/a.go b/a.go", "--- a/a.go", "+++ b/a.go") + "\n" +
+				chunk("diff --git a/b.go b/b.go", "--- a/b.go", "+++ b/b.go") + "\n",
+			[]string{"a.go", "b.go"},
+		},
+		{"empty", "", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := splitGitDiffByFile(tt.in)
+			if len(got) != len(tt.want) {
+				t.Fatalf("got %d chunks %v, want %v", len(got), keysOf(got), tt.want)
+			}
+			for _, p := range tt.want {
+				if _, ok := got[p]; !ok {
+					t.Errorf("no chunk for %q; got %v", p, keysOf(got))
+				}
+			}
+		})
+	}
+}
+
+// Each file's chunk parses to the same hunks as diffing that file alone.
+func TestSplitGitDiffByFile_ChunksParseLikeSingleFileDiffs(t *testing.T) {
+	a := "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1,2 +1,2 @@\n ctx\n-a1\n+a2\n"
+	b := "diff --git a/b.go b/b.go\n--- a/b.go\n+++ b/b.go\n@@ -3 +3,2 @@\n-b1\n+b2\n+b3\n\\ No newline at end of file\n"
+	got := splitGitDiffByFile(a + b)
+	for path, single := range map[string]string{"a.go": a, "b.go": b} {
+		if want, have := ParseUnifiedDiff(single), ParseUnifiedDiff(got[path]); !reflect.DeepEqual(have, want) {
+			t.Errorf("%s: hunks from the split = %+v, want %+v", path, have, want)
+		}
+	}
+}
+
+func keysOf(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
