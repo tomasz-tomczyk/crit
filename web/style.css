@@ -356,7 +356,12 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
-  flex-shrink: 0;
+}
+/* Above the mobile breakpoint the left side (repo and branch names) gives
+   up width first, so the viewed count doesn't wrap. On mobile the chip is
+   hidden and the right side must still shrink to fit the screen. */
+@media (min-width: 769px) {
+  .header-right { flex-shrink: 0; }
 }
 
 .viewed-count {

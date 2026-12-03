@@ -20,6 +20,7 @@ func TestSessionInfo_RepoName(t *testing.T) {
 		{"files mode", "files", filepath.Join(t.TempDir(), "notes"), "notes"},
 		{"plan mode has none", "plan", filepath.Join(t.TempDir(), "plan-slug"), ""},
 		{"no root", "git", "", ""},
+		{"filesystem root", "files", string(filepath.Separator), ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
