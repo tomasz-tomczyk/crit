@@ -501,6 +501,9 @@ func ResolveJJRevisionToCommitID(dir, ref string) (string, error) {
 	if ref == "" {
 		return "", fmt.Errorf("empty JJ revision")
 	}
+	if isKnownJJCommitID(dir, ref) {
+		return ref, nil
+	}
 	if looksLikeHexPrefix(ref) {
 		if sha, err := jjCommitIDForRevset(dir, jjCommitRevset(ref)); err == nil && sha != "" {
 			return sha, nil
@@ -529,7 +532,37 @@ func jjCommitIDForRevset(dir, revset string) (string, error) {
 	if len(ids) == 0 {
 		return "", fmt.Errorf("JJ revset %q resolved to no commits", revset)
 	}
-	return strings.TrimSpace(ids[0]), nil
+	id := strings.TrimSpace(ids[0])
+	rememberJJCommitID(dir, id)
+	return id, nil
+}
+
+// jjKnownCommitIDs holds full commit ids that jj has printed, keyed by
+// directory and id. Resolving one of them again always yields itself, so
+// ResolveJJRevisionToCommitID returns it without running jj. Each jj command
+// snapshots the working copy first, which costs most of a second on a large
+// repo, and session start resolves the same base commit once per changed
+// file. Only exact ids jj printed are recorded, never revsets such as @ or
+// trunk() whose target can move.
+var jjKnownCommitIDs sync.Map
+
+func jjKnownCommitKey(dir, id string) string {
+	if dir == "" {
+		dir, _ = os.Getwd()
+	}
+	return filepath.Clean(dir) + "\x00" + id
+}
+
+func rememberJJCommitID(dir, id string) {
+	if id == "" {
+		return
+	}
+	jjKnownCommitIDs.Store(jjKnownCommitKey(dir, id), struct{}{})
+}
+
+func isKnownJJCommitID(dir, id string) bool {
+	_, ok := jjKnownCommitIDs.Load(jjKnownCommitKey(dir, id))
+	return ok
 }
 
 func JJMergeBase(dir, headRef, baseSHA string) (string, error) {
