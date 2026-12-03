@@ -160,6 +160,49 @@ test.describe('Mermaid fullscreen overlay — File Mode', () => {
     await expect(btn).toBeFocused();
   });
 
+  test('wheel pans the diagram without changing its zoom', async ({ page }) => {
+    await loadPage(page);
+    const overlay = await openOverlay(page);
+    const viewport = overlay.locator('#diagramOverlayViewport');
+    const canvas = overlay.locator('#diagramOverlayCanvas');
+    const transform = () => canvas.evaluate(el => {
+      const { a, e, f } = new DOMMatrixReadOnly(el.style.transform);
+      return { scale: a, x: e, y: f };
+    });
+    const before = await transform();
+    const expectPan = (dx: number, dy: number) => expect(async () => {
+      const after = await transform();
+      expect(after.scale).toBe(before.scale);
+      expect(after.x).toBeCloseTo(before.x + dx);
+      expect(after.y).toBeCloseTo(before.y + dy);
+    }).toPass();
+
+    await viewport.hover();
+    await page.mouse.wheel(120, 0);
+    await expectPan(-120, 0);
+
+    await page.mouse.wheel(30, -10);
+    await expectPan(-150, 10);
+  });
+
+  test('Ctrl and Cmd wheel zoom the diagram', async ({ page }) => {
+    await loadPage(page);
+    const overlay = await openOverlay(page);
+    const viewport = overlay.locator('#diagramOverlayViewport');
+    const label = overlay.locator('#diagramZoomLabel');
+    const fit = parseInt((await label.textContent())!, 10);
+
+    for (const modifier of ['Control', 'Meta'] as const) {
+      await viewport.hover();
+      await page.keyboard.down(modifier);
+      await page.mouse.wheel(0, -120);
+      await page.keyboard.up(modifier);
+      await expect.poll(async () => parseInt((await label.textContent())!, 10)).toBeGreaterThan(fit);
+      await overlay.locator('#diagramZoomReset').click();
+      await expect(label).toHaveText(`${fit}%`);
+    }
+  });
+
   test('theme change and round-complete close the overlay', async ({ page, request }) => {
     await loadPage(page);
     const overlay = await openOverlay(page);

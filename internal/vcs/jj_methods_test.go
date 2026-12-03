@@ -624,3 +624,117 @@ func TestJJFileset(t *testing.T) {
 		}
 	}
 }
+
+// fakeJJLogging puts a POSIX jj shim first on PATH that appends each
+// subcommand line to a log, answers `log` with commitID, and answers `diff`
+// with a one-line change to the requested file. It returns the log path.
+func fakeJJLogging(t *testing.T, commitID string) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fake jj shim is a POSIX shell script")
+	}
+	bin := t.TempDir()
+	logPath := filepath.Join(bin, "calls.log")
+	script := `#!/bin/sh
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --no-pager|--color) shift; [ "$1" = "never" ] && shift; continue ;;
+    *) break ;;
+  esac
+done
+echo "$*" >> "` + logPath + `"
+case "$1" in
+  log) echo "` + commitID + `" ;;
+  diff)
+    for last; do :; done
+    f=${last#file:}; f=$(echo "$f" | tr -d '"')
+    printf '%s\n' "diff --git a/$f b/$f" "--- a/$f" "+++ b/$f" "@@ -1 +1 @@" "-old" "+new" ;;
+  *) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "jj"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return logPath
+}
+
+// countFakeJJCalls returns how many logged jj calls start with prefix.
+func countFakeJJCalls(t *testing.T, logPath, prefix string) int {
+	t.Helper()
+	data, err := os.ReadFile(logPath)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(line, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
+func TestResolveJJRevisionToCommitID_ReusesIDsJJPrinted(t *testing.T) {
+	const id = "0123456789abcdef0123456789abcdef01234567"
+	logPath := fakeJJLogging(t, id)
+	dir := t.TempDir()
+
+	got, err := jjCommitIDForRevset(dir, "trunk()")
+	if err != nil || got != id {
+		t.Fatalf("jjCommitIDForRevset = %q, %v; want %q", got, err, id)
+	}
+	for i := 0; i < 3; i++ {
+		if got, err := ResolveJJRevisionToCommitID(dir, id); err != nil || got != id {
+			t.Fatalf("ResolveJJRevisionToCommitID(%q) = %q, %v", id, got, err)
+		}
+	}
+	if n := countFakeJJCalls(t, logPath, "log"); n != 1 {
+		t.Fatalf("jj log ran %d times, want 1 (the id jj printed must not be looked up again)", n)
+	}
+
+	// A revset can move, so it is always asked of jj.
+	if _, err := ResolveJJRevisionToCommitID(dir, "@"); err != nil {
+		t.Fatal(err)
+	}
+	if n := countFakeJJCalls(t, logPath, "log"); n != 2 {
+		t.Fatalf("jj log ran %d times after resolving @, want 2", n)
+	}
+
+	// Known ids are per directory: another repo must still ask jj.
+	if _, err := ResolveJJRevisionToCommitID(t.TempDir(), id); err != nil {
+		t.Fatal(err)
+	}
+	if n := countFakeJJCalls(t, logPath, "log"); n != 3 {
+		t.Fatalf("jj log ran %d times after another dir, want 3", n)
+	}
+}
+
+func TestJJVCS_FileDiffUnifiedResolvesBaseOncePerSession(t *testing.T) {
+	const base = "89abcdef0123456789abcdef0123456789abcdef"
+	logPath := fakeJJLogging(t, base)
+	dir := t.TempDir()
+	j := &JJVCS{}
+
+	// Session start learns the base from a revset (merge base), then diffs
+	// each eager file against it.
+	if _, err := jjCommitIDForRevset(dir, "heads(ancestors(@) & ancestors(trunk()))"); err != nil {
+		t.Fatal(err)
+	}
+	files := []string{"a.go", "b.go", "c.go", "d.go", "e.go"}
+	for _, f := range files {
+		hunks, err := j.FileDiffUnifiedCtx(context.Background(), f, base, dir, false)
+		if err != nil {
+			t.Fatalf("FileDiffUnifiedCtx(%s): %v", f, err)
+		}
+		if len(hunks) != 1 {
+			t.Fatalf("FileDiffUnifiedCtx(%s) = %d hunks, want 1", f, len(hunks))
+		}
+	}
+	if n := countFakeJJCalls(t, logPath, "log"); n != 1 {
+		t.Errorf("jj log ran %d times for %d files, want 1", n, len(files))
+	}
+	if n := countFakeJJCalls(t, logPath, "diff --git"); n != len(files) {
+		t.Errorf("jj diff --git ran %d times, want %d", n, len(files))
+	}
+}
