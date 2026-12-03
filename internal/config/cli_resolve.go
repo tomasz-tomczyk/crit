@@ -26,7 +26,7 @@ func LoadConfigForCommands(configDir string) Config {
 // must be that directory. The daemon resolves its config the same way, so
 // client and daemon read the same project config from any subfolder.
 func ProjectDir(cwd string) string {
-	if v := vcs.DetectVCS(""); v != nil {
+	if v := vcs.DetectVCSQuiet(""); v != nil {
 		if root, err := v.RepoRoot(); err == nil && root != "" {
 			return root
 		}

@@ -232,7 +232,8 @@ func TestLoadProjectConfigFromSubfolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := ProjectDir(subDir); got != canonicalRepo {
+	// git prints the root with forward slashes on Windows.
+	if got := ProjectDir(subDir); filepath.Clean(got) != canonicalRepo {
 		t.Fatalf("ProjectDir(sub) = %q, want repo root %q", got, canonicalRepo)
 	}
 	if LoadProjectConfig(subDir).CleanupOnApproveEnabled() {
