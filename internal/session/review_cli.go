@@ -111,7 +111,7 @@ func RunReview(args []string) error {
 	}
 
 	approved := runReviewClientForReview(entry, key, sc.Quiet)
-	stopDaemonOnApproval(approved, entry, key, config.LoadConfig(cwd).CleanupOnApproveEnabled())
+	stopDaemonOnApproval(approved, entry, key, config.LoadProjectConfig(cwd).CleanupOnApproveEnabled())
 	return nil
 }
 

@@ -131,7 +131,7 @@ func RunPlan(args []string) error {
 
 	if pc.noWait {
 		cwd, _ := daemon.ResolvedCWD()
-		return savePlanWithoutReview(os.Stdout, os.Stderr, storageDir, slug, content, pc.quiet || config.LoadConfig(cwd).Quiet)
+		return savePlanWithoutReview(os.Stdout, os.Stderr, storageDir, slug, content, pc.quiet || config.LoadProjectConfig(cwd).Quiet)
 	}
 
 	go backgroundCleanup()
@@ -145,7 +145,7 @@ func RunPlan(args []string) error {
 	cwd, _ := daemon.ResolvedCWD()
 	key := PlanSessionKey(cwd, slug)
 	currentPath := filepath.Join(storageDir, "current.md")
-	cfg := config.LoadConfig(cwd)
+	cfg := config.LoadProjectConfig(cwd)
 	noOpenResolved := pc.noOpen || cfg.NoOpen
 	quiet := pc.quiet || cfg.Quiet
 	if !quiet {
@@ -171,7 +171,7 @@ func RunPlan(args []string) error {
 	}
 
 	approved := daemon.RunReviewClient(entry, key, quiet)
-	stopDaemonOnApproval(approved, entry, key, config.LoadConfig(cwd).CleanupOnApproveEnabled())
+	stopDaemonOnApproval(approved, entry, key, config.LoadProjectConfig(cwd).CleanupOnApproveEnabled())
 	return nil
 }
 
@@ -318,7 +318,7 @@ func runPlanReviewHook(logPrefix, planHook, sessionID string, content []byte, em
 	fmt.Fprintf(os.Stderr, "%s: plan '%s' saved as v%03d\n", logPrefix, slug, ver)
 
 	cwd, _ := daemon.ResolvedCWD()
-	cfg := config.LoadConfig(cwd)
+	cfg := config.LoadProjectConfig(cwd)
 	key := PlanSessionKey(cwd, slug)
 	currentPath := filepath.Join(storageDir, "current.md")
 	daemonArgs := BuildPlanDaemonArgs(currentPath, storageDir, slug, PlanDaemonFlags{
@@ -394,7 +394,7 @@ func RunPlanHook() error {
 			cwd, _ := daemon.ResolvedCWD()
 			// Resolve at approval time because a plan review can stay open for
 			// hours and the user may update their global preference meanwhile.
-			planApproveMode = config.LoadConfig(cwd).PlanApproveMode
+			planApproveMode = config.LoadProjectConfig(cwd).PlanApproveMode
 		}
 		emitHookDecision(approved, prompt, event.ToolInput, planApproveMode)
 	}

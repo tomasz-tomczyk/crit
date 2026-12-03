@@ -150,7 +150,19 @@ type InitialChangeSnapshotter interface {
 // preferred but falls back to git if the requested backend isn't available.
 // Otherwise, auto-detection checks for .jj/ first, then .sl/ (Sapling on git
 // repos has both), then falls back to git. Returns nil if no VCS is detected.
+// When auto-detection picks git and Sapling metadata exists under .git/sl, it
+// prints a hint to stderr.
 func DetectVCS(vcsOverride string) VCS {
+	return detectVCS(vcsOverride, true)
+}
+
+// DetectVCSQuiet is DetectVCS without the Sapling hint, for callers that only
+// need the repository, such as finding the project config.
+func DetectVCSQuiet(vcsOverride string) VCS {
+	return detectVCS(vcsOverride, false)
+}
+
+func detectVCS(vcsOverride string, hint bool) VCS {
 	switch vcsOverride {
 	case "git":
 		return &GitVCS{}
@@ -189,9 +201,9 @@ func DetectVCS(vcsOverride string) VCS {
 	}
 
 	if IsGitRepo() {
-		// Check if Sapling metadata exists under .git/sl — this means sl was used
-		// here but it's primarily a git repo. Hint but don't switch automatically.
-		if hasGitSLDir() {
+		// Sapling metadata under .git/sl means sl was used here but it's
+		// primarily a git repo. Hint but don't switch automatically.
+		if hint && hasGitSLDir() {
 			fmt.Fprintf(os.Stderr, "Hint: Sapling detected. Use --vcs sl or set \"vcs\": \"sl\" in config to use Sapling.\n")
 		}
 		return &GitVCS{}

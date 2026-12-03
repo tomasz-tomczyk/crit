@@ -209,6 +209,48 @@ func TestCurrentConfigRelativeOutputAnchoredToRepoRoot(t *testing.T) {
 	}
 }
 
+// TestLoadProjectConfigFromSubfolder covers #1255: a project config at the
+// repository root must apply when crit runs from a subfolder, which is what
+// the approve path reads cleanup_on_approve from.
+func TestLoadProjectConfigFromSubfolder(t *testing.T) {
+	repoDir := testutil.InitTestRepo(t)
+	testutil.SetHome(t, t.TempDir())
+	if err := os.WriteFile(
+		filepath.Join(repoDir, ".crit.config.json"),
+		[]byte(`{"cleanup_on_approve":false}`),
+		0o644,
+	); err != nil {
+		t.Fatal(err)
+	}
+	subDir := filepath.Join(repoDir, "sub")
+	if err := os.MkdirAll(subDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(subDir)
+
+	canonicalRepo, err := filepath.EvalSymlinks(repoDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// git prints the root with forward slashes on Windows.
+	if got := ProjectDir(subDir); filepath.Clean(got) != canonicalRepo {
+		t.Fatalf("ProjectDir(sub) = %q, want repo root %q", got, canonicalRepo)
+	}
+	if LoadProjectConfig(subDir).CleanupOnApproveEnabled() {
+		t.Fatal("cleanup_on_approve from the repo root config was ignored in a subfolder")
+	}
+}
+
+func TestProjectDirOutsideRepoUsesCwd(t *testing.T) {
+	dir := t.TempDir()
+	testutil.SetHome(t, t.TempDir())
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(dir))
+	t.Chdir(dir)
+	if got := ProjectDir(dir); got != dir {
+		t.Fatalf("ProjectDir outside a repo = %q, want %q", got, dir)
+	}
+}
+
 func captureStdout(t *testing.T, fn func()) string {
 	t.Helper()
 	old := os.Stdout

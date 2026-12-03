@@ -577,7 +577,7 @@ func runStoryLLM(f storyFlags, critPath string, cj review.CritJSON) error {
 		return resumeStory(f)
 	}
 
-	agentCmd := config.LoadConfig(mustCWD()).AgentCmd
+	agentCmd := config.LoadProjectConfig(mustCWD()).AgentCmd
 	if strings.TrimSpace(agentCmd) == "" {
 		return clicmd.ExitError{Code: 1, Err: fmt.Errorf("no agent_cmd configured; set agent_cmd in %s, or use --story-file/--skip-llm/--guide", config.GlobalConfigPath())}
 	}
@@ -837,7 +837,7 @@ func postIngest(f storyFlags, st *session.Story) {
 		}
 		fmt.Fprintf(os.Stderr, "Updated the open review at %s\n", entry.BaseURL())
 		if !storyNoOpen(f, cwd) && !storyDaemonHasBrowser(entry) {
-			openBrowser(entry.BaseURL()+storyURLFragment, config.LoadConfig(cwd).OpenCmd)
+			openBrowser(entry.BaseURL()+storyURLFragment, config.LoadProjectConfig(cwd).OpenCmd)
 		}
 		return
 	}
@@ -864,7 +864,7 @@ func resumeStory(f storyFlags) error {
 		// Daemon already serving this scope: it loaded the story from disk on
 		// start (or already has it), so just surface the story view in a tab.
 		if !storyNoOpen(f, cwd) && !storyDaemonHasBrowser(entry) {
-			openBrowser(entry.BaseURL()+storyURLFragment, config.LoadConfig(cwd).OpenCmd)
+			openBrowser(entry.BaseURL()+storyURLFragment, config.LoadProjectConfig(cwd).OpenCmd)
 		}
 		fmt.Fprintf(os.Stderr, "Resumed the review at %s\n", entry.BaseURL())
 		return nil
@@ -885,7 +885,7 @@ func spawnStoryDaemonAndOpen(f storyFlags, key, cwd string) {
 	}
 	fmt.Fprintf(os.Stderr, "Started crit daemon at %s (session %s, PID %d)\n", entry.BaseURL(), key, entry.PID)
 	if !storyNoOpen(f, cwd) && !storyDaemonHasBrowser(entry) {
-		openBrowser(entry.BaseURL()+storyURLFragment, config.LoadConfig(cwd).OpenCmd)
+		openBrowser(entry.BaseURL()+storyURLFragment, config.LoadProjectConfig(cwd).OpenCmd)
 	}
 }
 
@@ -981,7 +981,7 @@ func storyNoOpen(f storyFlags, cwd string) bool {
 	if f.noOpen {
 		return true
 	}
-	return config.LoadConfig(cwd).NoOpen
+	return config.LoadProjectConfig(cwd).NoOpen
 }
 
 func printCoverage(c *session.StoryCoverage) {

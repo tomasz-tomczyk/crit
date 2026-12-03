@@ -1084,3 +1084,30 @@ func TestLoadCritJSON_NullFilesLoadsAsEmptyMap(t *testing.T) {
 		t.Fatal("Files is nil; writers that assign into it would panic")
 	}
 }
+
+// A review file created from a subfolder must take base_branch from the
+// project config at the repository root (#1255), not from the review's
+// storage folder, where no project config ever lives.
+func TestLoadCritJSON_NewReviewUsesRootProjectBaseBranch(t *testing.T) {
+	testutil.SetHome(t, t.TempDir())
+	repo := testutil.InitTestRepo(t)
+	trunkSHA := strings.TrimSpace(testutil.Git(t, repo, "rev-parse", "HEAD"))
+	testutil.Git(t, repo, "branch", "trunk")
+	testutil.WriteFile(t, filepath.Join(repo, "later.md"), "later\n")
+	testutil.Git(t, repo, "add", "later.md")
+	testutil.Git(t, repo, "commit", "-m", "later on main")
+	testutil.WriteFile(t, filepath.Join(repo, ".crit.config.json"), `{"base_branch":"trunk"}`)
+	sub := filepath.Join(repo, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(sub)
+
+	cj, err := LoadCritJSON(filepath.Join(t.TempDir(), "reviews", "aaaaaaaaaaaa"))
+	if err != nil {
+		t.Fatalf("LoadCritJSON: %v", err)
+	}
+	if cj.BaseRef != trunkSHA {
+		t.Errorf("BaseRef = %q, want trunk %q from the root project config", cj.BaseRef, trunkSHA)
+	}
+}

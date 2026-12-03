@@ -15,7 +15,6 @@ import (
 
 	"github.com/tomasz-tomczyk/crit/internal/browser"
 	"github.com/tomasz-tomczyk/crit/internal/config"
-	"github.com/tomasz-tomczyk/crit/internal/vcs"
 	"golang.org/x/term"
 )
 
@@ -635,14 +634,8 @@ func ShowLoginHint() {
 }
 
 func loadShareConfig() config.Config {
-	cfgDir := ""
-	if v := vcs.DetectVCS(""); v != nil {
-		cfgDir, _ = v.RepoRoot()
-	}
-	if cfgDir == "" {
-		cfgDir, _ = os.Getwd()
-	}
-	return config.LoadConfig(cfgDir)
+	cwd, _ := os.Getwd()
+	return config.LoadConfig(config.ProjectDir(cwd))
 }
 
 func resolveAuthToken(cfg config.Config) string {
