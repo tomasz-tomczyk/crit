@@ -21,8 +21,9 @@ test.describe('File Mode — Page Loading', () => {
 
     // No branch name in the header (file mode, even inside a git repo).
     await expect(page.locator('#branchContext')).toBeHidden();
-    // Document title lists the file names instead of a branch.
-    await expect(page).toHaveTitle(/Crit — .*plan\.md/);
+    // Document title lists the file names instead of a branch, after the
+    // folder name (#1251).
+    await expect(page).toHaveTitle(/^.+ · Crit — .*plan\.md/);
     // Diff mode toggle stays hidden until a round produces diffs.
     await expect(page.locator('#diffModeToggle')).toBeHidden();
     // File headers do not show a git status badge.

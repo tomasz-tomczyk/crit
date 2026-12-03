@@ -430,13 +430,16 @@
     }
     state.isPreview = state.session.review_type === 'preview';
 
+    var titleLabel;
     if (state.isPreview) {
-      var firstFile = (state.session.files && state.session.files.length)
+      titleLabel = (state.session.files && state.session.files.length)
         ? state.session.files[0].path : 'preview';
-      setDocumentTitle('Crit — ' + firstFile);
     } else {
-      setDocumentTitle('Crit — ' + (state.session.origin || 'live'));
+      titleLabel = state.session.origin || 'live';
     }
+    setDocumentTitle(window.crit.formatReviewTitle
+      ? window.crit.formatReviewTitle({ repoName: state.session.repo_name, label: titleLabel })
+      : 'Crit — ' + titleLabel);
 
     // Extract initial route from the origin URL path (e.g.
     // "http://localhost:3333/live.html" → "/live.html") so the iframe

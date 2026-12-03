@@ -75,6 +75,9 @@ func TestGetSessionInfoScoped_AllListsWorkDoneAfterStartup(t *testing.T) {
 	if info.Cwd != sess.RepoRoot || info.VCSName != "git" {
 		t.Errorf("Cwd/VCSName = %q/%q, want %q/git", info.Cwd, info.VCSName, sess.RepoRoot)
 	}
+	if want := filepath.Base(sess.RepoRoot); info.RepoName != want {
+		t.Errorf("RepoName = %q, want %q", info.RepoName, want)
+	}
 
 	snap, ok := sess.GetFileDiffSnapshotScoped("new.go", "all", "", false)
 	if !ok {

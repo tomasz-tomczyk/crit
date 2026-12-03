@@ -109,6 +109,24 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Repo name (#1251, muted) and branch name. Grid tracks of
+   minmax(4ch, max-content) give the names a small minimum width, so the header
+   shrinks them with an ellipsis instead of overflowing, and a tight header
+   splits the room evenly between them. The icon and copy button keep
+   their size. */
+.header-context-names {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(4ch, max-content);
+  column-gap: 6px;
+  min-width: 0;
+}
+.header-chip.header-context .header-repo-name {
+  color: var(--crit-fg-muted);
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .branch-icon {
   display: flex;
   align-items: center;
@@ -338,6 +356,12 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+/* Above the mobile breakpoint the left side (repo and branch names) gives
+   up width first, so the viewed count doesn't wrap. On mobile the chip is
+   hidden and the right side must still shrink to fit the screen. */
+@media (min-width: 769px) {
+  .header-right { flex-shrink: 0; }
 }
 
 .viewed-count {

@@ -60,4 +60,24 @@ test.describe('Desktop chrome invariants', () => {
     await expect(lineNum).toBeAttached();
     expect(await lineNum.evaluate((el) => getComputedStyle(el, '::before').content)).toBe('none');
   });
+
+  test('a narrow header truncates the repo and branch names inside the chip (#1251)', async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 800 });
+    await loadPage(page);
+    await expect(page.locator('#repoName')).toBeVisible();
+
+    const box = async (sel: string) => (await page.locator(sel).boundingBox())!;
+    // The names give up width; the icon, copy button and right-hand
+    // controls keep theirs and nothing spills past the chip.
+    await expect(async () => {
+      const chip = await box('#branchContext');
+      const copy = await box('#branchContext .header-copy-path');
+      const right = await box('.header-right');
+      expect(copy.x + copy.width).toBeLessThanOrEqual(chip.x + chip.width);
+      expect(chip.x + chip.width).toBeLessThanOrEqual(right.x);
+    }).toPass();
+    // The viewed count stays on one line (it wrapped at this width before).
+    const viewed = await box('.viewed-count');
+    expect(viewed.height).toBeLessThan(30);
+  });
 });

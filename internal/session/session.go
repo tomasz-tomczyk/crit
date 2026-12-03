@@ -3242,23 +3242,42 @@ func (s *Session) GetFileDiffSnapshot(path string, ignoreWhitespace bool) (map[s
 	return map[string]any{"hunks": hunks, "previous_content": prevContent}, true
 }
 
+// repoName returns the name the page shows for the session's repository:
+// the base name of its root. Plan sessions live in crit's state folder, so
+// they get none.
+func repoName(mode, root string) string {
+	if mode == "plan" || root == "" {
+		return ""
+	}
+	name := filepath.Base(root)
+	if name == "." || name == string(filepath.Separator) {
+		return ""
+	}
+	return name
+}
+
 // SessionInfo returns metadata about the session for the API.
 type SessionInfo struct {
-	Mode             string            `json:"mode"` // "files" or "git"
-	VCSName          string            `json:"vcs_name,omitempty"`
-	Branch           string            `json:"branch"`
-	BaseRef          string            `json:"base_ref"`
-	BaseBranchName   string            `json:"base_branch_name,omitempty"`
-	ReviewRound      int               `json:"review_round"`
-	AvailableScopes  []string          `json:"available_scopes"`
-	Files            []SessionFileInfo `json:"files"`
-	ReviewComments   []Comment         `json:"review_comments"`
-	Cwd              string            `json:"cwd,omitempty"`
-	SessionKey       string            `json:"session_key,omitempty"`
-	Focus            Focus             `json:"focus"`
-	LastRangeFocus   *Focus            `json:"last_range_focus,omitempty"`
-	HiddenUnresolved int               `json:"hidden_unresolved"`
-	Story            *Story            `json:"story,omitempty"`
+	Mode            string            `json:"mode"` // "files" or "git"
+	VCSName         string            `json:"vcs_name,omitempty"`
+	Branch          string            `json:"branch"`
+	BaseRef         string            `json:"base_ref"`
+	BaseBranchName  string            `json:"base_branch_name,omitempty"`
+	ReviewRound     int               `json:"review_round"`
+	AvailableScopes []string          `json:"available_scopes"`
+	Files           []SessionFileInfo `json:"files"`
+	ReviewComments  []Comment         `json:"review_comments"`
+	Cwd             string            `json:"cwd,omitempty"`
+	// RepoName is the base name of the repository root. Outside a repository
+	// it is the folder of the first file (files mode) or the working
+	// directory (live and preview). The page shows it in the header and the
+	// tab title. Empty for plan sessions, whose root is crit's own folder.
+	RepoName         string `json:"repo_name,omitempty"`
+	SessionKey       string `json:"session_key,omitempty"`
+	Focus            Focus  `json:"focus"`
+	LastRangeFocus   *Focus `json:"last_range_focus,omitempty"`
+	HiddenUnresolved int    `json:"hidden_unresolved"`
+	Story            *Story `json:"story,omitempty"`
 }
 
 // SessionFileInfo is a summary of a file for the session API response.
@@ -3310,6 +3329,7 @@ func (s *Session) GetSessionInfo() SessionInfo {
 		ReviewRound:    s.ReviewRound,
 		ReviewComments: reviewComments,
 		Cwd:            s.RepoRoot,
+		RepoName:       repoName(s.Mode, s.RepoRoot),
 		SessionKey:     s.SessionKey,
 		Focus:          s.Focus,
 		LastRangeFocus: s.LastRangeFocus,

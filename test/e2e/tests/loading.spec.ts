@@ -20,10 +20,15 @@ test.describe('Page Loading', () => {
     await expect(page.locator('.pierre-file-header').first()).toBeVisible();
     await expect(page.locator('diffs-container [data-line]').first()).toBeVisible();
 
-    // Branch name in the header and the document title.
+    // Repo and branch name in the header and the document title (#1251).
+    // The fixture repo is a temp directory, so take its name from the API.
+    const session = await (await page.request.get('/api/session')).json();
+    const repoName: string = session.repo_name;
+    expect(repoName).toBeTruthy();
     await expect(page.locator('#branchContext')).toBeVisible();
+    await expect(page.locator('#repoName')).toHaveText(repoName);
     await expect(page.locator('#branchName')).toHaveText('feat/add-auth');
-    await expect(page).toHaveTitle(/Crit — feat\/add-auth/);
+    await expect(page).toHaveTitle(`${repoName} · feat/add-auth — Crit`);
 
     await expect(page.locator('#diffModeToggle')).toBeVisible();
     // No PR exists, and sharing is hidden in git mode.
