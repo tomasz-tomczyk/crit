@@ -38,6 +38,9 @@ func (s *Session) scheduleWrite() {
 // critJSONPath returns the review identity path. In v4 the identity is a
 // folder containing review.json and snapshots.json — see ReviewPathsFor.
 func (s *Session) critJSONPath() string {
+	if s.Ephemeral {
+		return ""
+	}
 	if s.OutputDir != "" {
 		return filepath.Join(s.OutputDir, ".crit")
 	}
