@@ -326,6 +326,9 @@ func buildStoryScope(scopeArgs []string) (session.StoryScope, error) {
 	if err != nil {
 		return session.StoryScope{}, clicmd.ExitError{Code: 1, Err: err}
 	}
+	// The session only feeds the snapshot below; setting its focus must not
+	// write active_diff_scope or a review.lock anywhere (#1263).
+	sess.Ephemeral = true
 	server.ApplySessionOverrides(sess, dsc)
 	scope := sess.StoryScope(dsc.IgnorePatterns)
 	fillStoryPRContext(&scope)

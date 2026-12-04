@@ -461,6 +461,9 @@ type Session struct {
 	RepoRoot       string
 	OutputDir      string // custom output directory for the review file (empty = RepoRoot)
 	ReviewFilePath string // centralized review file path (~/.crit/reviews/<key>.json)
+	// Ephemeral sessions never read or write review state: critJSONPath
+	// returns "". Used for throwaway snapshots such as `crit story`'s scope.
+	Ephemeral bool
 	// languages is the compiled `languages` config. SetLanguages sets it once,
 	// before the session is served; it is read without the lock afterwards.
 	languages      config.LanguageRules
@@ -2787,6 +2790,10 @@ func (s *Session) restoreFileCommentsLocked(cj *CritJSON) {
 // observed the session yet.
 func (s *Session) loadCritJSONLocked() {
 	identity := s.critJSONPath()
+	if identity == "" {
+		// No review destination: don't read review.json from the cwd.
+		return
+	}
 
 	// Capture identity-on-entry. If ReviewFilePath / OutputDir were set
 	// BEFORE this call (the canonical resumed-session path in cli_serve),
