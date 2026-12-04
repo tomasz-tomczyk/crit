@@ -1198,7 +1198,7 @@ func NewSessionFromFiles(paths []string, ignorePatterns []string) (*Session, err
 // exist. See plan v4 §Lock discipline.
 func (s *Session) captureBaselineAndPersist() {
 	s.captureRoundSnapshot(s.ReviewRound)
-	if s.ReviewFilePath == "" && s.OutputDir == "" {
+	if s.Ephemeral || (s.ReviewFilePath == "" && s.OutputDir == "") {
 		return
 	}
 	if len(s.RoundSnapshots) == 0 {

@@ -327,7 +327,8 @@ func buildStoryScope(scopeArgs []string) (session.StoryScope, error) {
 		return session.StoryScope{}, clicmd.ExitError{Code: 1, Err: err}
 	}
 	// The session only feeds the snapshot below; setting its focus must not
-	// write active_diff_scope or a review.lock anywhere (#1263).
+	// write active_diff_scope or a review.lock anywhere (#1263). CreateSession
+	// does no review I/O here because dsc.ReviewPath is empty.
 	sess.Ephemeral = true
 	server.ApplySessionOverrides(sess, dsc)
 	scope := sess.StoryScope(dsc.IgnorePatterns)
