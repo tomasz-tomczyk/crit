@@ -841,18 +841,10 @@
   }
 
   async function loadAllFileData(fileInfos, scope) {
-    const hasLazy = fileInfos.some(function(fi, i) { return !loadsEagerly(fi, i); });
-
-    if (!hasLazy) {
-      const [loaded, byPath] = await Promise.all([
-        Promise.all(fileInfos.map(function(fi) { return loadSingleFile(fi, scope); })),
-        fetchAllFileComments(),
-      ]);
-      loaded.forEach(function(f) { setCommentsFrom(f, byPath); });
-      return loaded;
-    }
-
-    // Split into eager and lazy batches
+    // Split into eager and lazy batches. Keep the eager-file cap even when
+    // the server reports every file as warm: a warm session must not turn a
+    // reload into thousands of simultaneous file and diff requests. The
+    // client owns this browser-side request bound.
     const eager = [];
     const lazy = [];
     for (let i = 0; i < fileInfos.length; i++) {
