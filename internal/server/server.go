@@ -2565,6 +2565,11 @@ func (s *Server) handleRoundComplete(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]string{"status": "ok"})
 }
 
+type focusRequest struct {
+	Focus
+	CarryForward bool `json:"carry_forward,omitempty"`
+}
+
 // handleFocus accepts POST /api/focus to switch the session's focus.
 // Body is a JSON Focus payload. Rejects full-stack scope without DefaultSHA
 // with HTTP 400. SetFocus emits SSE focus-changed on success.
@@ -2574,14 +2579,21 @@ func (s *Server) handleFocus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
-	var req Focus
+	var req focusRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "Bad request: "+err.Error(), http.StatusBadRequest)
 		return
 	}
 	sess := s.session.Load()
 	// A range picked at the branch tip follows HEAD from round to round.
-	if err := sess.SetFocus(sess.WithHeadRefAtTip(req)); err != nil {
+	target := sess.WithHeadRefAtTip(req.Focus)
+	var err error
+	if req.CarryForward {
+		err = sess.SetFocusCarryForward(target)
+	} else {
+		err = sess.SetFocus(target)
+	}
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
