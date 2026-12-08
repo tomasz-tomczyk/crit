@@ -69,9 +69,13 @@ function memoryStorage(initial) {
 
 function chipLabels(bar) {
   return bar.children.map(function (chip) {
-    var label = chip.children.filter(function (c) { return c.className === 'template-chip-label'; })[0];
+    var label = chipPart(chip, 'template-chip-insert').children.filter(function (c) { return c.className === 'template-chip-label'; })[0];
     return label.textContent;
   });
+}
+
+function chipPart(chip, className) {
+  return chip.children.filter(function (c) { return c.className === className; })[0];
 }
 
 // --- Storage and defaults ---
@@ -260,9 +264,30 @@ test('a chip carries an edit button only when onEdit is given', () => {
   var sb = makeSandbox();
   var withEdit = sb.api.buildTemplateBar({ onInsert: function () {}, onEdit: function () {} });
   var without = sb.api.buildTemplateBar({ onInsert: function () {} });
-  var hasEdit = function (chip) { return chip.children.some(function (c) { return c.className === 'template-chip-edit'; }); };
-  assert.equal(hasEdit(withEdit.children[0]), true);
-  assert.equal(hasEdit(without.children[0]), false);
+  var edit = chipPart(withEdit.children[0], 'template-chip-edit');
+  assert.equal(edit.tagName, 'BUTTON');
+  assert.equal(edit.attributes['aria-label'], 'Edit "Accepted"');
+  assert.equal(chipPart(without.children[0], 'template-chip-edit'), undefined);
+});
+
+test('a chip is a wrapper: insert and edit are sibling buttons', () => {
+  var sb = makeSandbox();
+  var inserted = [];
+  var edited = [];
+  var bar = sb.api.buildTemplateBar({
+    onInsert: function (text) { inserted.push(text); },
+    onEdit: function (item) { edited.push(item.text); },
+  });
+  var chip = bar.children[0];
+  assert.notEqual(chip.tagName, 'BUTTON');
+  var insert = chipPart(chip, 'template-chip-insert');
+  assert.equal(insert.tagName, 'BUTTON');
+  var noop = { preventDefault: function () {}, stopPropagation: function () {} };
+  insert._listeners.click[0](noop);
+  chipPart(chip, 'template-chip-edit')._listeners.click[0](noop);
+  assert.equal(inserted.length, 1);
+  assert.equal(edited.length, 1);
+  assert.equal(inserted[0], edited[0]);
 });
 
 // --- Storage limits and duplicates ---

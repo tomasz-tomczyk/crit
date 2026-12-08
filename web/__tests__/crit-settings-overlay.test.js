@@ -307,15 +307,23 @@ test('Arrow keys cycle through tabs (ARIA tabs pattern)', () => {
   // Fire keydown on the tablist
   var handlers = dom.tabsBar._listeners.keydown || [];
   assert.ok(handlers.length > 0, 'tablist keydown attached');
+  var onTab = { closest: function () { return {}; } };
   handlers[0].call(dom.tabsBar, {
-    key: 'ArrowRight', preventDefault: function () {},
+    key: 'ArrowRight', target: onTab, preventDefault: function () {},
   });
   assert.equal(ctl.getActiveTab(), 'shortcuts');
   assert.equal(dom.t2.focusCount >= 1, true);
 
   // ArrowLeft from shortcuts -> settings
   handlers[0].call(dom.tabsBar, {
-    key: 'ArrowLeft', preventDefault: function () {},
+    key: 'ArrowLeft', target: onTab, preventDefault: function () {},
+  });
+  assert.equal(ctl.getActiveTab(), 'settings');
+
+  // Arrow keys on the Close button (also in the tab row) leave the tab alone.
+  var onClose = { closest: function () { return null; } };
+  handlers[0].call(dom.tabsBar, {
+    key: 'ArrowRight', target: onClose, preventDefault: function () {},
   });
   assert.equal(ctl.getActiveTab(), 'settings');
 });

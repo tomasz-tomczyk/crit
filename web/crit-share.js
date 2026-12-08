@@ -866,29 +866,31 @@
 
       // Copy URL
       overlay.querySelector('#modalCopyBtn').addEventListener('click', function() {
-        navigator.clipboard.writeText(hostedURL).catch(function() { /* best-effort */ });
-        this.innerHTML = ICON_CHECK_SMALL;
-        this.setAttribute('aria-label', 'Copied');
-        announceCopy();
         const btn = this;
-        setTimeout(function() {
-          btn.innerHTML = ICON_CLIPBOARD;
-          btn.setAttribute('aria-label', 'Copy link');
-        }, 2000);
+        window.crit.shared.copyText(hostedURL).then(function() {
+          btn.innerHTML = ICON_CHECK_SMALL;
+          btn.setAttribute('aria-label', 'Copied');
+          announceCopy();
+          setTimeout(function() {
+            btn.innerHTML = ICON_CLIPBOARD;
+            btn.setAttribute('aria-label', 'Copy link');
+          }, 2000);
+        }).catch(function() { /* best-effort */ });
       });
 
       // Copy command (anonymous only)
       const copyCmdBtn = overlay.querySelector('#modalCopyCmd');
       if (copyCmdBtn) {
         copyCmdBtn.addEventListener('click', function() {
-          navigator.clipboard.writeText('crit auth login').catch(function() { /* best-effort */ });
-          this.innerHTML = ICON_CHECK_SMALL;
-          this.setAttribute('aria-label', 'Copied');
           const btn = this;
-          setTimeout(function() {
-            btn.innerHTML = ICON_CLIPBOARD;
-            btn.setAttribute('aria-label', 'Copy command');
-          }, 2000);
+          window.crit.shared.copyText('crit auth login').then(function() {
+            btn.innerHTML = ICON_CHECK_SMALL;
+            btn.setAttribute('aria-label', 'Copied');
+            setTimeout(function() {
+              btn.innerHTML = ICON_CLIPBOARD;
+              btn.setAttribute('aria-label', 'Copy command');
+            }, 2000);
+          }).catch(function() { /* best-effort */ });
         });
       }
 

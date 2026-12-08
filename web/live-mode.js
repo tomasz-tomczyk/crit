@@ -1127,7 +1127,7 @@
         var p = document.getElementById('waitingPrompt');
         var text = p ? p.textContent : '';
         try {
-          await navigator.clipboard.writeText(text);
+          await shared.copyText(text);
           var label = clip.querySelector('.copy-label');
           if (label) label.textContent = 'Copied';
           clip.classList.add('copied');

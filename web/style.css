@@ -2406,18 +2406,42 @@ textarea.drag-active {
 .template-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 0;
   font-size: 11px;
-  padding: 2px 8px;
+  padding: 0;
   border: 1px solid var(--crit-border);
   border-radius: 12px;
   background: var(--crit-editor-bg);
   color: var(--crit-editor-fg-muted);
-  cursor: pointer;
   font-family: var(--crit-font-body);
   line-height: 1.4;
   max-width: 220px;
   transition: border-color 0.15s, color 0.15s;
+}
+/* The chip is a wrapper; its insert and edit buttons carry no button chrome. */
+.template-chip-insert,
+.template-chip-edit {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+/* The buttons carry the padding, so every part of the pill is clickable. */
+.template-chip-insert {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 4px 2px 8px;
+}
+.template-chip-insert:last-child { padding-right: 8px; }
+.template-chip-insert:focus-visible,
+.template-chip-edit:focus-visible {
+  outline: none;
+  box-shadow: var(--crit-focus);
+  border-radius: 12px;
 }
 .template-chip-label {
   overflow: hidden;
@@ -2428,6 +2452,7 @@ textarea.drag-active {
 .template-chip-edit {
   display: inline-flex;
   flex-shrink: 0;
+  padding: 2px 8px 2px 0;
   color: var(--crit-editor-fg-muted);
 }
 .template-chip-edit:hover { color: var(--crit-brand); }
@@ -7505,8 +7530,9 @@ button.file-header-chevron:focus-visible { outline: 2px solid var(--crit-brand);
   position: fixed;
   top: 0;
   left: 0;
-  /* Above the find bar (300), under confirm and settings overlays (350+). */
-  z-index: 310;
+  /* Above the page chrome and the base-branch menu (200), under the waiting
+     overlay (300) and every dialog overlay (350 and up). */
+  z-index: 250;
   display: flex;
   align-items: center;
   padding: 3px;
@@ -7532,8 +7558,7 @@ button.file-header-chevron:focus-visible { outline: 2px solid var(--crit-brand);
 }
 .crit-selection-toolbar-btn:hover { background: var(--crit-editor-bg-hover); }
 .crit-selection-toolbar-btn:focus-visible { outline: none; box-shadow: var(--crit-focus); }
-.crit-selection-toolbar-icon { display: inline-flex; color: var(--crit-fg-secondary); }
-.crit-selection-toolbar-icon svg { width: 14px; height: 14px; }
+.crit-selection-toolbar-icon { display: inline-flex; }
 /* Comment's icon: the "+" of the line gutter (.line-add), a size smaller. */
 .crit-selection-toolbar-add {
   display: inline-flex;

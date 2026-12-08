@@ -78,7 +78,7 @@ test.describe('Comment Templates — Git Mode', () => {
     await expect(chips(page)).toHaveCount(3);
     await expect(chips(page).nth(2)).toHaveText('🧪Ask for tests');
     await textarea.fill('');
-    await chips(page).nth(2).click();
+    await chips(page).nth(2).locator('.template-chip-insert').click();
     await expect(textarea).toHaveValue('Please add a unit test for this branch.');
 
     const meta = await page.evaluate(() => window.crit.commentTemplates.getTemplateItems()
