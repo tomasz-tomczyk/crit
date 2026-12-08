@@ -168,7 +168,7 @@ func checkPinnedCommit(ctx pushContext) error {
 			return nil
 		}
 	}
-	short := shortSHAString(ctx.commitSHA)
+	short := vcs.ShortSHA(ctx.commitSHA)
 	if len(shas) >= prCommitsListLimit {
 		fmt.Fprintf(os.Stderr, "Warning: PR #%d has %d or more commits and GitHub lists only the first %d; could not check that %s is one of them\n",
 			ctx.id.Number, prCommitsListLimit, prCommitsListLimit, short)

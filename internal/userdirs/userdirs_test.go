@@ -198,6 +198,14 @@ func TestStateDirs(t *testing.T) {
 			mkdir(t, filepath.Join(home, ".local", "state", "crit"))
 			return []string{filepath.Join(custom, "crit"), filepath.Join(home, ".local", "state", "crit")}
 		}},
+		{"~/.crit linked to the XDG state dir is listed once", func(t *testing.T, home string) []string {
+			xdg := filepath.Join(home, ".local", "state", "crit")
+			mkdir(t, xdg)
+			if err := os.Symlink(xdg, filepath.Join(home, ".crit")); err != nil {
+				t.Skipf("cannot create symlink: %v", err)
+			}
+			return []string{xdg}
+		}},
 		{"a file named .crit is not a state dir", func(t *testing.T, home string) []string {
 			mkdir(t, filepath.Join(home, ".local", "state", "crit"))
 			touch(t, filepath.Join(home, ".crit"))

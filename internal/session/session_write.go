@@ -390,7 +390,7 @@ func (s *Session) writeReviewFile(critPath string, mutate func(*CritJSON)) error
 		// B1: remove ONLY review.json. Snapshots are server-only state and
 		// may still be valid for the timeline; full-folder cleanup belongs to
 		// explicit cleanup paths (clearCritJSON, ClearAllComments,
-		// deleteStaleReviews, cleanupOnApproval).
+		// deleteStaleReviewsSilent, cleanupOnApproval).
 		if err := os.Remove(paths.Review); err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("removing empty review file: %w", err)
 		}

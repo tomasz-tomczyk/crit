@@ -18,8 +18,8 @@ func TestRepoName(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := repoName(tc.mode, tc.root); got != tc.want {
-				t.Errorf("repoName(%q, %q) = %q, want %q", tc.mode, tc.root, got, tc.want)
+			if got := RepoNameFor(tc.mode, tc.root); got != tc.want {
+				t.Errorf("RepoNameFor(%q, %q) = %q, want %q", tc.mode, tc.root, got, tc.want)
 			}
 		})
 	}

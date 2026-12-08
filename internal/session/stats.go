@@ -117,7 +117,7 @@ func sessionActivity(sess *Session, author string) (files, comments int) {
 }
 
 // recordSessionStats builds a sessionRecord from the current session state and
-// appends it to ~/.crit/stats.json. Called from handleFinish (on approve) and
+// appends it to stats.json in the state folder (userdirs.StateDir). Called from handleFinish (on approve) and
 // during daemon shutdown. Skips sessions with no meaningful activity.
 func recordSessionStats(sess *Session, author string, startedAt time.Time) {
 	now := time.Now().UTC()

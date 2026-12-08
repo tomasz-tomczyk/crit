@@ -26,18 +26,6 @@ func loadConfigFile(path string) (config.Config, error) {
 
 func globalConfigPath() string { return config.GlobalConfigPath() }
 
-func buildSharePayload(files []ShareFile, comments []shareComment, reviewRound int, cliArgs []string, org, visibility, reviewType string) map[string]any {
-	return share.BuildSharePayload(files, comments, reviewRound, cliArgs, org, visibility, reviewType)
-}
-
-func buildUpsertPayload(files []ShareFile, comments []shareComment, deleteToken string, reviewRound int, cliArgs []string) map[string]any {
-	return share.BuildUpsertPayload(files, comments, deleteToken, reviewRound, cliArgs)
-}
-
-func shareReviewFiles(critPath string, files []ShareFile, filePaths []string, svcURL, authToken, fallbackAuthor, org, visibility, reviewType string) (shareReviewFilesResult, error) {
-	return share.ShareReviewFiles(critPath, files, filePaths, svcURL, authToken, fallbackAuthor, org, visibility, reviewType)
-}
-
 func unpublishFromWeb(shareURL, deleteToken, authToken string) error {
 	return share.UnpublishFromWeb(shareURL, deleteToken, authToken)
 }
@@ -84,8 +72,7 @@ func splitLines(content string) []string {
 }
 
 type (
-	shareComment           = share.ShareComment
-	shareReviewFilesResult = share.ShareReviewFilesResult
-	webComment             = share.WebComment
-	webReply               = share.WebReply
+	shareComment = share.ShareComment
+	webComment   = share.WebComment
+	webReply     = share.WebReply
 )

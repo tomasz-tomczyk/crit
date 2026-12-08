@@ -3,13 +3,11 @@ package gitlab
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/tomasz-tomczyk/crit/internal/clicmd"
 	"github.com/tomasz-tomczyk/crit/internal/forge"
 	"github.com/tomasz-tomczyk/crit/internal/review"
 	"github.com/tomasz-tomczyk/crit/internal/session"
@@ -21,34 +19,6 @@ func isolatedReviewOutput(t *testing.T) string {
 	testutil.SetHome(t, t.TempDir())
 	t.Chdir(t.TempDir())
 	return t.TempDir()
-}
-
-func TestParseGitLabPullFlags(t *testing.T) {
-	flags, err := parsePullFlags([]string{"-o", "reviews", "https://gitlab.example/a/b/-/merge_requests/7"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if flags.outputDir != "reviews" || flags.spec == "" {
-		t.Fatalf("flags = %+v", flags)
-	}
-	flags, err = parsePullFlags([]string{"--session", "aaaaaaaaaaaa", "7"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if flags.sessionID != "aaaaaaaaaaaa" || flags.spec != "7" {
-		t.Fatalf("session flags = %+v", flags)
-	}
-	if _, err := parsePullFlags([]string{"--output"}); err == nil {
-		t.Fatal("missing output value unexpectedly accepted")
-	}
-	if _, err := parsePullFlags([]string{"--session"}); err == nil {
-		t.Fatal("missing session value unexpectedly accepted")
-	}
-	_, err = parsePullFlags([]string{"1", "2"})
-	var exitErr clicmd.ExitError
-	if !errors.As(err, &exitErr) || exitErr.Code != 1 {
-		t.Fatalf("duplicate specs error = %v", err)
-	}
 }
 
 func TestResolvePushPullReviewPathSession(t *testing.T) {
@@ -98,11 +68,11 @@ func TestRunPullImportsAndPersistsGitLabDiscussion(t *testing.T) {
 	}
 }
 
-func TestRunPullSupportsCompatibilityArgsAndAuthFailure(t *testing.T) {
+func TestRunPullAuthFailure(t *testing.T) {
 	outputDir := isolatedReviewOutput(t)
 	stubCommands(t, commandResponse{stderr: "expired", exitCode: 1})
 	_, err := runPull(context.Background(), forge.PullRequest{
-		Repo: forge.RepoContext{Host: "gitlab.example"}, Args: []string{"--output", outputDir, "9"},
+		Repo: forge.RepoContext{Host: "gitlab.example"}, ChangeSpec: "9", OutputDir: outputDir,
 	})
 	if err == nil || !strings.Contains(err.Error(), "not authenticated") {
 		t.Fatalf("auth failure = %v", err)

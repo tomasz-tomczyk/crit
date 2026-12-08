@@ -159,7 +159,7 @@ func RunPull(args []string) error { //nolint:gocyclo
 		if cj.Files == nil {
 			cj.Files = make(map[string]session.CritJSONFile)
 			cj.Branch = vcs.CurrentBranch()
-			cfg := config.LoadConfig("")
+			cfg := config.LoadCurrentConfigOrGlobal()
 			base := cfg.BaseBranch
 			if base == "" {
 				base = vcs.DefaultBaseRef()

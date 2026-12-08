@@ -189,10 +189,7 @@ func TestDeleteStaleReviews_FolderForm(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	deleted := deleteStaleReviews([]staleReview{{key: "key1", path: folder}})
-	if deleted != 1 {
-		t.Errorf("deleted = %d, want 1", deleted)
-	}
+	deleteStaleReviewsSilent([]staleReview{{key: "key1", path: folder}})
 	if _, err := os.Stat(folder); !os.IsNotExist(err) {
 		t.Errorf("folder not removed: err=%v", err)
 	}
@@ -223,10 +220,7 @@ func TestDeleteStaleReviews(t *testing.T) {
 	}
 
 	stale := []staleReview{{key: "test", path: path}}
-	deleted := deleteStaleReviews(stale)
-	if deleted != 1 {
-		t.Errorf("deleted = %d, want 1", deleted)
-	}
+	deleteStaleReviewsSilent(stale)
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Error("stale review file should be deleted")
 	}

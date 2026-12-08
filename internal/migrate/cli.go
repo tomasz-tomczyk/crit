@@ -10,11 +10,14 @@ import (
 	"time"
 
 	"github.com/tomasz-tomczyk/crit/internal/clicmd"
+	"github.com/tomasz-tomczyk/crit/internal/daemon"
 	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 )
 
-// runningReviews is RunningReviews; tests replace it.
-var runningReviews = RunningReviews
+// runningReviews returns the daemons still running from any state root. A
+// running daemon keeps writing to the legacy folders, so the migration waits.
+// Tests replace it.
+var runningReviews = daemon.LiveSessions
 
 // RunMigrateXDG is `crit migrate-xdg [--dry-run]`.
 func RunMigrateXDG(args []string) error {
@@ -55,16 +58,12 @@ func run(w io.Writer, home string, dryRun bool) error {
 	}
 
 	if len(p.Moves) == 0 {
-		fmt.Fprintln(w, "Nothing was moved.")
-		printSkipped(w, home, p.Skipped)
-		return nil
+		return finishWithoutMoves(w, home, p, dryRun)
 	}
 
 	if dryRun {
-		if len(p.Moves) > 0 {
-			fmt.Fprintln(w, "Would move:")
-			printMoves(w, home, p.Moves)
-		}
+		fmt.Fprintln(w, "Would move:")
+		printMoves(w, home, p.Moves)
 		printSkipped(w, home, p.Skipped)
 		return nil
 	}
@@ -85,6 +84,29 @@ func run(w io.Writer, home string, dryRun bool) error {
 	printSkipped(w, home, p.Skipped)
 	removeHintStamp()
 	fmt.Fprintf(w, "Done. crit now reads its config from %s and keeps its state in %s.\n", Tilde(home, p.ConfigDir), Tilde(home, p.StateDir))
+	return nil
+}
+
+// finishWithoutMoves handles a plan with nothing to move. An empty ~/.crit
+// still counts as a legacy install (userdirs.IsLegacyInstall), so it is
+// removed; otherwise crit would keep using it and keep showing the hint.
+func finishWithoutMoves(w io.Writer, home string, p Plan, dryRun bool) error {
+	if !removableLegacyDir(p.LegacyDir) {
+		fmt.Fprintln(w, "Nothing was moved.")
+		printSkipped(w, home, p.Skipped)
+		return nil
+	}
+	if dryRun {
+		fmt.Fprintf(w, "Would remove the empty folder %s.\n", Tilde(home, p.LegacyDir))
+		printSkipped(w, home, p.Skipped)
+		return nil
+	}
+	if _, err := Execute(p); err != nil {
+		return clicmd.ExitError{Code: 1, Err: err}
+	}
+	fmt.Fprintf(w, "Removed the empty folder %s.\n", Tilde(home, p.LegacyDir))
+	printSkipped(w, home, p.Skipped)
+	removeHintStamp()
 	return nil
 }
 

@@ -335,7 +335,7 @@ func TestBuildSharePayload(t *testing.T) {
 		files := []ShareFile{
 			{Path: "plan.md", Content: "# My Plan\n\nStep 1: do the thing"},
 		}
-		payload := buildSharePayload(files, nil, 1, nil, "", "", "")
+		payload := buildSharePayload(files, nil, 1, nil, "", "", "", "")
 
 		pFiles, ok := payload["files"].([]map[string]any)
 		if !ok {
@@ -367,7 +367,7 @@ func TestBuildSharePayload(t *testing.T) {
 			{Path: "plan.md", Content: "# Plan"},
 			{Path: "src/main.go", Content: "package main"},
 		}
-		payload := buildSharePayload(files, nil, 2, nil, "", "", "")
+		payload := buildSharePayload(files, nil, 2, nil, "", "", "", "")
 
 		pFiles := payload["files"].([]map[string]any)
 		if len(pFiles) != 2 {
@@ -385,7 +385,7 @@ func TestBuildSharePayload(t *testing.T) {
 		comments := []shareComment{
 			{File: "plan.md", StartLine: 1, EndLine: 3, Body: "Needs more detail", Author: "Claude"},
 		}
-		payload := buildSharePayload(files, comments, 1, nil, "", "", "")
+		payload := buildSharePayload(files, comments, 1, nil, "", "", "", "")
 
 		pComments := payload["comments"].([]shareComment)
 		if len(pComments) != 1 {
@@ -427,7 +427,7 @@ func TestShareFilesToWeb(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		url, token, err := shareFilesToWeb(files, nil, srv.URL, 1, "", nil, "", "", "")
+		url, token, err := shareFilesToWeb(files, nil, srv.URL, 1, "", nil, "", "", "", "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -446,13 +446,13 @@ func TestShareFilesToWeb(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		if _, _, err := shareFilesToWeb(files, nil, srv.URL, 1, "", nil, "", "", ""); err == nil {
+		if _, _, err := shareFilesToWeb(files, nil, srv.URL, 1, "", nil, "", "", "", ""); err == nil {
 			t.Fatal("expected error for server error response")
 		}
 	})
 
 	t.Run("network error", func(t *testing.T) {
-		if _, _, err := shareFilesToWeb(files, nil, "http://localhost:1", 1, "", nil, "", "", ""); err == nil {
+		if _, _, err := shareFilesToWeb(files, nil, "http://localhost:1", 1, "", nil, "", "", "", ""); err == nil {
 			t.Fatal("expected error for unreachable server")
 		}
 	})
@@ -663,7 +663,7 @@ func TestUpsertShareToWeb_CallsPUTOnChange(t *testing.T) {
 	files := []ShareFile{{Path: "plan.md", Content: "# changed"}}
 	comments := []shareComment{}
 
-	result, err := upsertShareToWeb(cfg, files, comments, "")
+	result, err := upsertShareToWeb(cfg, files, comments, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -693,7 +693,7 @@ func TestUpsertShareToWeb_RemoteDeleted(t *testing.T) {
 		LastShareHash: "old-hash",
 		ReviewRound:   1,
 	}
-	_, err := upsertShareToWeb(cfg, []ShareFile{{Path: "plan.md", Content: "# changed"}}, []shareComment{}, "")
+	_, err := upsertShareToWeb(cfg, []ShareFile{{Path: "plan.md", Content: "# changed"}}, []shareComment{}, "", "")
 	if !errors.Is(err, ErrShareNotFound) {
 		t.Fatalf("err = %v, want ErrShareNotFound", err)
 	}
@@ -720,7 +720,7 @@ func TestUpsertShareToWeb_SkipsPUTWhenUnchanged(t *testing.T) {
 		ReviewRound:   1,
 	}
 
-	result, err := upsertShareToWeb(cfg, files, comments, "")
+	result, err := upsertShareToWeb(cfg, files, comments, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1087,7 +1087,7 @@ func TestBuildSharePayload_WithStatusAndOrphaned(t *testing.T) {
 		{Path: "removed.go", Content: "", Status: "removed"},
 		{Path: "nostat.md", Content: "# Hello"},
 	}
-	payload := buildSharePayload(files, nil, 1, nil, "", "", "")
+	payload := buildSharePayload(files, nil, 1, nil, "", "", "", "")
 
 	pFiles, ok := payload["files"].([]map[string]any)
 	if !ok {
@@ -1120,8 +1120,8 @@ func TestBuildSharePayload_LangAndFileType(t *testing.T) {
 		{Path: "notes.md", Content: "# Hi"},
 	}
 	payloads := map[string]map[string]any{
-		"share":  buildSharePayload(files, nil, 1, nil, "", "", ""),
-		"upsert": BuildUpsertPayload(files, nil, "tok", 1, nil),
+		"share":  buildSharePayload(files, nil, 1, nil, "", "", "", ""),
+		"upsert": BuildUpsertPayload(files, nil, "tok", 1, nil, ""),
 	}
 	for name, payload := range payloads {
 		pFiles, ok := payload["files"].([]map[string]any)
@@ -1208,7 +1208,7 @@ func TestBuildSharePayload_WithReplies(t *testing.T) {
 			{Body: "verified", Author: "Alice"},
 		},
 	}}
-	payload := buildSharePayload(files, comments, 1, nil, "", "", "")
+	payload := buildSharePayload(files, comments, 1, nil, "", "", "", "")
 	cs := payload["comments"].([]shareComment)
 	if len(cs) != 1 {
 		t.Fatalf("expected 1 comment, got %d", len(cs))
@@ -1229,7 +1229,7 @@ func TestBuildSharePayload_WithCliArgs(t *testing.T) {
 
 	t.Run("included when provided", func(t *testing.T) {
 		args := []string{"plan.md", "notes.md"}
-		payload := buildSharePayload(files, nil, 1, args, "", "", "")
+		payload := buildSharePayload(files, nil, 1, args, "", "", "", "")
 		got, ok := payload["cli_args"].([]string)
 		if !ok {
 			t.Fatal("expected cli_args in payload")
@@ -1240,14 +1240,14 @@ func TestBuildSharePayload_WithCliArgs(t *testing.T) {
 	})
 
 	t.Run("omitted when nil", func(t *testing.T) {
-		payload := buildSharePayload(files, nil, 1, nil, "", "", "")
+		payload := buildSharePayload(files, nil, 1, nil, "", "", "", "")
 		if _, ok := payload["cli_args"]; ok {
 			t.Error("cli_args should be absent when nil")
 		}
 	})
 
 	t.Run("omitted when empty", func(t *testing.T) {
-		payload := buildSharePayload(files, nil, 1, []string{}, "", "", "")
+		payload := buildSharePayload(files, nil, 1, []string{}, "", "", "", "")
 		if _, ok := payload["cli_args"]; ok {
 			t.Error("cli_args should be absent when empty")
 		}
@@ -1258,7 +1258,7 @@ func TestBuildSharePayload_OrgVisibility(t *testing.T) {
 	files := []ShareFile{{Path: "test.md", Content: "hello"}}
 
 	t.Run("without org", func(t *testing.T) {
-		p := buildSharePayload(files, nil, 1, nil, "", "", "")
+		p := buildSharePayload(files, nil, 1, nil, "", "", "", "")
 		if _, ok := p["org"]; ok {
 			t.Fatal("org should not be in payload when empty")
 		}
@@ -1268,7 +1268,7 @@ func TestBuildSharePayload_OrgVisibility(t *testing.T) {
 	})
 
 	t.Run("with org and visibility", func(t *testing.T) {
-		p := buildSharePayload(files, nil, 1, nil, "acme", "organization", "")
+		p := buildSharePayload(files, nil, 1, nil, "acme", "organization", "", "")
 		if p["org"] != "acme" {
 			t.Fatalf("expected org=acme, got %v", p["org"])
 		}
@@ -1278,7 +1278,7 @@ func TestBuildSharePayload_OrgVisibility(t *testing.T) {
 	})
 
 	t.Run("with org only", func(t *testing.T) {
-		p := buildSharePayload(files, nil, 1, nil, "acme", "", "")
+		p := buildSharePayload(files, nil, 1, nil, "acme", "", "", "")
 		if p["org"] != "acme" {
 			t.Fatal("org should be in payload")
 		}
@@ -1354,7 +1354,7 @@ func TestShareFilesToWeb_SendsBearerToken(t *testing.T) {
 	defer server.Close()
 
 	files := []ShareFile{{Path: "plan.md", Content: "# Plan"}}
-	shareFilesToWeb(files, nil, server.URL, 1, "crit_testtoken", nil, "", "", "")
+	shareFilesToWeb(files, nil, server.URL, 1, "crit_testtoken", nil, "", "", "", "")
 	if gotAuth != "Bearer crit_testtoken" {
 		t.Errorf("expected Authorization: Bearer crit_testtoken, got %q", gotAuth)
 	}
@@ -1403,7 +1403,7 @@ func TestUpsertShareToWeb_SendsBearerToken(t *testing.T) {
 		ReviewRound:   1,
 	}
 	files := []ShareFile{{Path: "plan.md", Content: "same"}}
-	upsertShareToWeb(cfg, files, []shareComment{}, "crit_testtoken")
+	upsertShareToWeb(cfg, files, []shareComment{}, "crit_testtoken", "")
 	if gotAuth != "Bearer crit_testtoken" {
 		t.Errorf("expected Authorization: Bearer crit_testtoken, got %q", gotAuth)
 	}
@@ -2225,7 +2225,7 @@ func TestShareReviewFiles_InlinesAttachmentsEndToEnd(t *testing.T) {
 	defer srv.Close()
 
 	files := []ShareFile{{Path: "README.md", Content: "stub content\n"}}
-	if _, err := ShareReviewFiles(reviewDir, files, []string{"README.md"}, srv.URL, "", "Alice", "", "", ""); err != nil {
+	if _, err := ShareReviewFiles(reviewDir, files, []string{"README.md"}, srv.URL, "", "Alice", "", "", "", ""); err != nil {
 		t.Fatalf("ShareReviewFiles: %v", err)
 	}
 
@@ -2339,7 +2339,7 @@ func TestShareReviewFiles_PlanMode_InlinesAttachments(t *testing.T) {
 	defer srv.Close()
 
 	files := []ShareFile{{Path: planFile, Content: "stub plan content\n"}}
-	if _, err := ShareReviewFiles(critPath, files, []string{planFile}, srv.URL, "", "Samuel Tissot", "", "", ""); err != nil {
+	if _, err := ShareReviewFiles(critPath, files, []string{planFile}, srv.URL, "", "Samuel Tissot", "", "", "", ""); err != nil {
 		t.Fatalf("ShareReviewFiles: %v", err)
 	}
 
@@ -2513,7 +2513,7 @@ func TestBuildSharePayload_GitHubSynced(t *testing.T) {
 		t.Errorf("shareReply.GitHubID = %d, want 67890", sc.Replies[0].GitHubID)
 	}
 
-	payload := buildSharePayload(nil, []shareComment{sc}, 1, nil, "", "", "")
+	payload := buildSharePayload(nil, []shareComment{sc}, 1, nil, "", "", "", "")
 	body, err := json.Marshal(payload)
 	if err != nil {
 		t.Fatalf("marshal payload: %v", err)
@@ -2549,7 +2549,7 @@ func TestBuildSharePayload_NotGitHubSynced(t *testing.T) {
 		t.Errorf("shareReply.GitHubID = %d, want 0", sc.Replies[0].GitHubID)
 	}
 
-	payload := buildSharePayload(nil, []shareComment{sc}, 1, nil, "", "", "")
+	payload := buildSharePayload(nil, []shareComment{sc}, 1, nil, "", "", "", "")
 	body, err := json.Marshal(payload)
 	if err != nil {
 		t.Fatalf("marshal payload: %v", err)
@@ -2580,12 +2580,12 @@ func TestShareFileEntriesEncoding(t *testing.T) {
 func TestBuildSharePayloadReviewType(t *testing.T) {
 	files := []ShareFile{{Path: "index.html", Content: "<html></html>"}}
 
-	withType := buildSharePayload(files, nil, 1, nil, "", "", "preview")
+	withType := buildSharePayload(files, nil, 1, nil, "", "", "preview", "")
 	if got := withType["review_type"]; got != "preview" {
 		t.Errorf("expected review_type=preview, got %v", got)
 	}
 
-	withoutType := buildSharePayload(files, nil, 1, nil, "", "", "")
+	withoutType := buildSharePayload(files, nil, 1, nil, "", "", "", "")
 	if _, ok := withoutType["review_type"]; ok {
 		t.Errorf("empty review_type should be omitted, got %v", withoutType["review_type"])
 	}
@@ -2642,5 +2642,51 @@ func TestPersistShareState_DoesNotOverwriteCorruptFile(t *testing.T) {
 	data, _ := os.ReadFile(reviewPath)
 	if string(data) != "{not json" {
 		t.Errorf("corrupt review file was overwritten: %q", data)
+	}
+}
+
+// crit sends the repository name it shows in its header as the top-level
+// "repo_name" key when creating and when updating a share, and leaves the key
+// out when there is none (plan sessions).
+func TestSharePayloadRepoName(t *testing.T) {
+	files := []ShareFile{{Path: "main.go", Content: "package main"}}
+	for _, repoName := range []string{"crit", ""} {
+		t.Run("repo="+repoName, func(t *testing.T) {
+			var bodies []map[string]any
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var payload map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+					t.Errorf("decoding %s body: %v", r.Method, err)
+				}
+				bodies = append(bodies, payload)
+				json.NewEncoder(w).Encode(map[string]any{
+					"url": "http://example.com/r/tok", "delete_token": "dt", "review_round": 1, "changed": true,
+				})
+			}))
+			defer srv.Close()
+
+			if _, _, err := shareFilesToWeb(files, nil, srv.URL, 1, "", nil, "", "", "", repoName); err != nil {
+				t.Fatal(err)
+			}
+			cfg := CritJSON{ShareURL: srv.URL + "/r/tok", DeleteToken: "dt", LastShareHash: "old", ReviewRound: 1}
+			if _, err := upsertShareToWeb(cfg, files, nil, "", repoName); err != nil {
+				t.Fatal(err)
+			}
+			if len(bodies) != 2 {
+				t.Fatalf("got %d requests, want POST and PUT", len(bodies))
+			}
+			for i, body := range bodies {
+				got, ok := body["repo_name"]
+				if repoName == "" {
+					if ok {
+						t.Errorf("request %d: repo_name = %v, want the key left out", i, got)
+					}
+					continue
+				}
+				if got != repoName {
+					t.Errorf("request %d: repo_name = %v, want %q", i, got, repoName)
+				}
+			}
+		})
 	}
 }

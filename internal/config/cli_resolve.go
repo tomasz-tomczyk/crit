@@ -50,6 +50,17 @@ func LoadCurrentConfig() (Config, error) {
 	return LoadProjectConfig(cwd), nil
 }
 
+// LoadCurrentConfigOrGlobal is LoadCurrentConfig for callers that cannot
+// report an error: when the current directory cannot be read, it still
+// returns the global config.
+func LoadCurrentConfigOrGlobal() Config {
+	cfg, err := LoadCurrentConfig()
+	if err != nil {
+		return LoadConfig("")
+	}
+	return cfg
+}
+
 // ResolveOutputDir returns the explicit CLI/plan output when set, otherwise
 // the output from merged config.
 func ResolveOutputDir(explicit string, cfg Config) string {

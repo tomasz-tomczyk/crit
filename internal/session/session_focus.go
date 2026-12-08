@@ -1320,7 +1320,7 @@ func (snap *scopedSessionSnapshot) sessionInfo() SessionInfo {
 		AvailableScopes: availableScopes(snap.baseRef, snap.vc),
 		ReviewComments:  snap.reviewComments,
 		Cwd:             snap.repoRoot,
-		RepoName:        repoName(snap.mode, snap.repoRoot),
+		RepoName:        RepoNameFor(snap.mode, snap.repoRoot),
 		SessionKey:      snap.sessionKey,
 		Focus:           snap.focus,
 		LastRangeFocus:  snap.lastRangeFocus,

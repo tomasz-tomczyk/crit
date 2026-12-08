@@ -111,14 +111,6 @@ func parseScopeSpec(s string) (DiffScope, error) {
 	return scope, nil
 }
 
-// shortSHA returns a 7-char SHA prefix for display. Defensive against short input.
-func shortSHA(sha string) string {
-	if len(sha) > 7 {
-		return sha[:7]
-	}
-	return sha
-}
-
 // ChangeSpec is one provider-tagged pull or merge request identifier.
 type ChangeSpec struct {
 	Forge string
@@ -298,7 +290,7 @@ func resolveFocusFromRange(rangeSpec string, remoteFiles bool, v vcs.VCS, repoRo
 		BaseSHA:   base,
 		HeadSHA:   head,
 		HeadRef:   headRef,
-		Label:     fmt.Sprintf("%s..%s", shortSHA(base), shortSHA(head)),
+		Label:     fmt.Sprintf("%s..%s", vcs.ShortSHA(base), vcs.ShortSHA(head)),
 		DiffScope: DiffScopeLayer,
 		IsStacked: false,
 	}, nil

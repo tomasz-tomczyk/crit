@@ -10,6 +10,7 @@ import (
 
 	"github.com/tomasz-tomczyk/crit/internal/session"
 	"github.com/tomasz-tomczyk/crit/internal/userdirs"
+	"github.com/tomasz-tomczyk/crit/internal/vcs"
 )
 
 // bucketReason describes why a comment was diverted from the postable bucket.
@@ -146,7 +147,7 @@ func classifyComment(sc *scopedComment, currentHeadSHA string, inRangeMode bool)
 	}
 	if currentHeadSHA != "" && c.HeadSHA != currentHeadSHA {
 		sc.Reason = bucketReasonStale
-		sc.Detail = "was " + shortSHAString(c.HeadSHA)
+		sc.Detail = "was " + vcs.ShortSHA(c.HeadSHA)
 		return
 	}
 }

@@ -323,7 +323,7 @@ func TestFindStaleReviews_MixedFolderAndFlat(t *testing.T) {
 // TestDeleteStaleReviews_PartialFailureContinues: when one entry's path is
 // missing on disk, the sweep must continue and delete the remaining entries
 // rather than aborting at the first failure. removeStaleReviewPath returns
-// false on missing path; deleteStaleReviews logs and continues.
+// false on missing path; deleteStaleReviewsSilent skips it and continues.
 func TestDeleteStaleReviews_PartialFailureContinues(t *testing.T) {
 	dir := t.TempDir()
 	// Real folder.
@@ -343,13 +343,10 @@ func TestDeleteStaleReviews_PartialFailureContinues(t *testing.T) {
 	os.Stderr = devnull
 	defer func() { os.Stderr = prev }()
 
-	deleted := deleteStaleReviews([]staleReview{
+	deleteStaleReviewsSilent([]staleReview{
 		{key: "missing", path: missing},
 		{key: "good", path: good},
 	})
-	if deleted != 1 {
-		t.Errorf("deleted = %d, want 1 (missing skipped, good removed)", deleted)
-	}
 	if _, err := os.Stat(good); !os.IsNotExist(err) {
 		t.Error("good folder not removed after partial-failure sweep")
 	}

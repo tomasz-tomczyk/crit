@@ -3,7 +3,6 @@ package session
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"runtime"
 	"time"
 
@@ -132,6 +131,8 @@ func stopDaemonOnApproval(approved bool, entry daemon.SessionEntry, key string, 
 	})
 }
 
+// backgroundCleanup sweeps only the current state root on purpose: a silent
+// automatic sweep should not touch another root (crit cleanup reads them all).
 func backgroundCleanup() {
 	revDir, err := daemon.ReviewsDir()
 	if err == nil {
@@ -142,16 +143,12 @@ func backgroundCleanup() {
 	daemon.CleanOrphanedSessions()
 }
 
+// deleteStaleReviewsSilent deletes the stale reviews and their session files
+// in the current state root. RemoveSessionFile keeps a lock someone holds.
 func deleteStaleReviewsSilent(stale []staleReview) {
-	sessDir, _ := daemon.SessionsDir()
 	for _, s := range stale {
-		if !removeStaleReviewPath(s.path) {
-			continue
-		}
-		if sessDir != "" {
-			os.Remove(filepath.Join(sessDir, s.key+".json"))
-			os.Remove(filepath.Join(sessDir, s.key+".lock"))
-			os.Remove(filepath.Join(sessDir, s.key+".log"))
+		if removeStaleReviewPath(s.path) {
+			daemon.RemoveSessionFile(s.key)
 		}
 	}
 }

@@ -74,7 +74,7 @@ func TestShareReviewFiles_PreviewRemapsComments(t *testing.T) {
 	// reviewType=preview triggers the re-key onto the entry.
 	const entryPath = "docs/checkout.html"
 	files := []shareFile{{Path: entryPath, Content: "<html></html>"}, {Path: "docs/style.css", Content: "body{}"}}
-	if _, err := shareReviewFiles(review, files, []string{"sub/index.html"}, srv.URL, "", "Alice", "", "", "preview"); err != nil {
+	if _, err := shareReviewFiles(review, files, []string{"sub/index.html"}, srv.URL, "", "Alice", "", "", "preview", ""); err != nil {
 		t.Fatalf("shareReviewFiles: %v", err)
 	}
 

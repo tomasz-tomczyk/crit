@@ -19,6 +19,7 @@ import (
 	"github.com/tomasz-tomczyk/crit/internal/config"
 	"github.com/tomasz-tomczyk/crit/internal/review"
 	"github.com/tomasz-tomczyk/crit/internal/session"
+	"github.com/tomasz-tomczyk/crit/internal/vcs"
 	webassets "github.com/tomasz-tomczyk/crit/web"
 	"golang.org/x/term"
 )
@@ -45,6 +46,23 @@ type unpublishFlags struct {
 	files            []string
 }
 
+// currentRepoName is the name of the repository (git, jj or Sapling) that
+// holds the current directory, as a review's header shows it
+// (session.SessionInfo.RepoName). crit share sends it with the review. Outside
+// a repository it is empty, so no folder name (such as the home folder's) is
+// sent.
+func currentRepoName() string {
+	v := vcs.DetectVCSQuiet("")
+	if v == nil {
+		return ""
+	}
+	root, err := v.RepoRoot()
+	if err != nil {
+		return ""
+	}
+	return session.RepoNameFor("", root)
+}
+
 func postPreviewShare(htmlPath, svcURL, authToken, org, visibility string) (string, error) {
 	entryPath := session.PreviewEntryPath(htmlPath, "")
 	files, err := session.CrawlPreview(htmlPath, entryPath)
@@ -52,7 +70,7 @@ func postPreviewShare(htmlPath, svcURL, authToken, org, visibility string) (stri
 		return "", fmt.Errorf("crawling preview assets: %w", err)
 	}
 
-	payload := BuildSharePayload(files, nil, 1, []string{"preview", entryPath}, org, visibility, "preview")
+	payload := BuildSharePayload(files, nil, 1, []string{"preview", entryPath}, org, visibility, "preview", currentRepoName())
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return "", fmt.Errorf("marshaling preview payload: %w", err)
@@ -258,7 +276,7 @@ func runShareExisting(existingCfg session.CritJSON, critPath string, files []Sha
 
 	allComments, _ := LoadCommentsForShare(critPath, sharePaths, fallbackAuthor)
 
-	result, err := UpsertShareToWeb(existingCfg, files, allComments, authToken)
+	result, err := UpsertShareToWeb(existingCfg, files, allComments, authToken, currentRepoName())
 	if err != nil {
 		if errors.Is(err, ErrShareUnauthorized) {
 			handleShareAuthError(svcURL)
@@ -289,7 +307,7 @@ func runShareExisting(existingCfg session.CritJSON, critPath string, files []Sha
 }
 
 func runShareNew(critPath string, files []ShareFile, filePaths []string, svcURL, authToken, fallbackAuthor, org, visibility string, showQR bool) error {
-	res, err := ShareReviewFiles(critPath, files, filePaths, svcURL, authToken, fallbackAuthor, org, visibility, "")
+	res, err := ShareReviewFiles(critPath, files, filePaths, svcURL, authToken, fallbackAuthor, org, visibility, "", currentRepoName())
 	if err != nil {
 		if errors.Is(err, ErrShareUnauthorized) {
 			handleShareAuthError(svcURL)

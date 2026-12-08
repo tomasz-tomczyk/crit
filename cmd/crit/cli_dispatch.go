@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/tomasz-tomczyk/crit/internal/config"
+	"github.com/tomasz-tomczyk/crit/internal/vcs"
 )
 
 type commandDescriptor struct {
@@ -464,11 +465,7 @@ func printVersion() {
 		details = append(details, date)
 	}
 	if commit != "unknown" {
-		short := commit
-		if len(short) > 7 {
-			short = short[:7]
-		}
-		details = append(details, short)
+		details = append(details, vcs.ShortSHA(commit))
 	}
 	if len(details) > 0 {
 		line += " (" + strings.Join(details, ", ") + ")"
