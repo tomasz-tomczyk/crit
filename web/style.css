@@ -2418,31 +2418,24 @@ textarea.drag-active {
   max-width: 220px;
   transition: border-color 0.15s, color 0.15s;
 }
-/* The chip is a wrapper; its insert and edit buttons carry no button chrome. */
+/* Chip buttons: no button chrome; they carry the padding. */
 .template-chip-insert,
 .template-chip-edit {
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
-/* The buttons carry the padding, so every part of the pill is clickable. */
-.template-chip-insert {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
   padding: 2px 4px 2px 8px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
 }
 .template-chip-insert:last-child { padding-right: 8px; }
 .template-chip-insert:focus-visible,
-.template-chip-edit:focus-visible {
-  outline: none;
-  box-shadow: var(--crit-focus);
-  border-radius: 12px;
-}
+.template-chip-edit:focus-visible { outline: none; box-shadow: var(--crit-focus); }
 .template-chip-label {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2450,7 +2443,6 @@ textarea.drag-active {
 }
 .template-chip-emoji { flex-shrink: 0; }
 .template-chip-edit {
-  display: inline-flex;
   flex-shrink: 0;
   padding: 2px 8px 2px 0;
   color: var(--crit-editor-fg-muted);
@@ -7530,8 +7522,7 @@ button.file-header-chevron:focus-visible { outline: 2px solid var(--crit-brand);
   position: fixed;
   top: 0;
   left: 0;
-  /* Above the page chrome and the base-branch menu (200), under the waiting
-     overlay (300) and every dialog overlay (350 and up). */
+  /* Above menus (200), under the waiting overlay (300) and dialogs. */
   z-index: 250;
   display: flex;
   align-items: center;
