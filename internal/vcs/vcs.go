@@ -145,6 +145,15 @@ type InitialChangeSnapshotter interface {
 	InitialChangesAndScopes(baseRef, dir string) (changes []FileChange, scopes []string, ok bool, err error)
 }
 
+// BatchFileDiffer is an optional fast path for VCS backends where each command
+// has a high fixed cost (jj snapshots the working copy on every call). It diffs
+// several paths against baseRef in one command. A path whose diff could not be
+// told apart in the output is left out of the map; the caller diffs that one
+// on its own with FileDiffUnifiedCtx.
+type BatchFileDiffer interface {
+	FileDiffsUnifiedCtx(ctx context.Context, paths []string, baseRef, dir string, ignoreWhitespace bool) (map[string][]DiffHunk, error)
+}
+
 // DetectVCS returns the appropriate VCS backend for the current directory.
 // If vcsOverride is set ("git", "sl"/"sapling", or "jj"), that backend is
 // preferred but falls back to git if the requested backend isn't available.
