@@ -98,6 +98,7 @@ const off = () => { throw new Error("@pierre/highlights is not bundled in Crit; 
 export class LiveTokenizer { constructor() { off(); } }
 export const codeToTokens = off;
 export const isSupportedLanguage = () => false;
+export const registerLanguages = off;
 export const themes = {};
 `;
 
