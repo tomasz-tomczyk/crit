@@ -871,10 +871,11 @@ func batchDiffs(v vcs.VCS, paths []string, baseRef, root string) map[string][]vc
 	if !ok || len(paths) == 0 {
 		return nil
 	}
+	// On error diffs may still hold the paths diffed before the failure; the
+	// callers diff every missing path on its own.
 	diffs, err := bd.FileDiffsUnifiedCtx(context.Background(), paths, baseRef, root, false)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: batched diff failed, diffing files one at a time: %v\n", err)
-		return nil
+		fmt.Fprintf(os.Stderr, "Warning: batched diff failed, diffing the remaining files one at a time: %v\n", err)
 	}
 	return diffs
 }

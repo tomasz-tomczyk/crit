@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -17,6 +18,7 @@ import (
 type batchingVCS struct {
 	*diffCountingVCS
 	omit       string
+	fail       error
 	batches    int
 	batchPaths [][]string
 }
@@ -24,6 +26,9 @@ type batchingVCS struct {
 func (v *batchingVCS) FileDiffsUnifiedCtx(ctx context.Context, paths []string, baseRef, dir string, ignoreWhitespace bool) (map[string][]vcs.DiffHunk, error) {
 	v.batches++
 	v.batchPaths = append(v.batchPaths, slices.Clone(paths))
+	if v.fail != nil {
+		return nil, v.fail
+	}
 	out := map[string][]vcs.DiffHunk{}
 	for _, p := range paths {
 		if p == v.omit {
@@ -100,6 +105,32 @@ func TestNewGitSession_BatchesEagerDiffs(t *testing.T) {
 	sess.RefreshDiffs()
 	if v.batches != 1 || v.diffs.Load() != 1 {
 		t.Errorf("RefreshDiffs: %d batches and %d per-file diffs, want 1 and 1", v.batches, v.diffs.Load())
+	}
+	assertSameHunks(t, sess, plain)
+}
+
+// A failed batch falls back to one diff per file, with the same hunks.
+func TestNewGitSession_BatchErrorDiffsEachFile(t *testing.T) {
+	newBatchDiffRepo(t)
+
+	plain, err := NewGitSession(&vcs.GitVCS{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	quiesceSession(t, plain)
+
+	v := &batchingVCS{diffCountingVCS: &diffCountingVCS{GitVCS: &vcs.GitVCS{}}, fail: errors.New("jj failed")}
+	sess, err := NewGitSession(v, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	quiesceSession(t, sess)
+
+	if v.batches != 1 {
+		t.Fatalf("batch diff ran %d times, want 1", v.batches)
+	}
+	if n := v.diffs.Load(); n != 3 {
+		t.Errorf("per-file diffs = %d, want 3 (every file the failed batch held)", n)
 	}
 	assertSameHunks(t, sess, plain)
 }

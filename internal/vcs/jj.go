@@ -206,6 +206,8 @@ func (j *JJVCS) FileDiffUnifiedCtx(ctx context.Context, path, baseRef, dir strin
 // command line well under Windows' 32K-character limit.
 const jjBatchDiffMaxPaths = 100
 
+var _ BatchFileDiffer = (*JJVCS)(nil)
+
 // FileDiffsUnifiedCtx implements vcs.BatchFileDiffer: it diffs paths against
 // baseRef with one jj command instead of one per path. Every jj command
 // snapshots the working copy first, which costs most of a second on a large
@@ -227,7 +229,9 @@ func (j *JJVCS) FileDiffsUnifiedCtx(ctx context.Context, paths []string, baseRef
 		}
 		out, err := jjCommandInDirCtx(ctx, dir, args...)
 		if err != nil {
-			return nil, err
+			// Keep the groups already diffed: callers diff the missing
+			// paths one at a time.
+			return result, err
 		}
 		chunks := splitGitDiffByFile(out)
 		for _, p := range batch {
