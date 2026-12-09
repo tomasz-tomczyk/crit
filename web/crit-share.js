@@ -886,6 +886,7 @@
           window.crit.shared.copyText('crit auth login').then(function() {
             btn.innerHTML = ICON_CHECK_SMALL;
             btn.setAttribute('aria-label', 'Copied');
+            announceCopy();
             setTimeout(function() {
               btn.innerHTML = ICON_CLIPBOARD;
               btn.setAttribute('aria-label', 'Copy command');

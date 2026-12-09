@@ -5773,7 +5773,9 @@
         });
         if (res.status === 409 && formObj.fileHash) {
           if (file.fileHash === formObj.fileHash) showFilesChangedToast();
-          window.crit.shared.showToast('This file changed after you selected these lines. Reload the file if needed, then select the lines again. Your text is kept.', { kind: 'error' });
+          // A pinned-template submit has no form or draft, so there is no text to keep.
+          const keepsText = !String(formObj.formKey || '').startsWith('pinned:');
+          window.crit.shared.showToast('This file changed after you selected these lines. Reload the file if needed, then select the lines again.' + (keepsText ? ' Your text is kept.' : ''), { kind: 'error' });
           return null;
         }
         if (!res.ok) throw new Error('Server returned ' + res.status);
