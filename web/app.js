@@ -5104,11 +5104,31 @@
     toClose.forEach(function(f) { cancelComment(f); });
   }
 
+  // Returns the snapshot used by new-side line comments in file and plan reviews.
+  function commentFileHash(filePath, side) {
+    if (!session || side === 'old' || (session.mode !== 'files' && session.mode !== 'plan')) return '';
+    const file = getFileByPath(filePath);
+    return file ? file.fileHash : '';
+  }
+
   function openForm(newForm) {
     rememberKeyboardFocusFromForm(newForm);
+    if (!newForm.editingId && newForm.fileHash === undefined) {
+      newForm.fileHash = commentFileHash(newForm.filePath, newForm.side);
+    }
     const fk = formKey(newForm);
     const existing = activeForms.find(function(f) { return f.formKey === fk; });
     if (existing) {
+      // Selecting the same lines again after the file changed targets the
+      // lines as shown now, so the open form takes the current snapshot.
+      // Without this, a form (or restored draft) on a stale snapshot is
+      // rejected on every submit.
+      const current = commentFileHash(newForm.filePath, newForm.side);
+      if (!existing.editingId && existing.fileHash && current && existing.fileHash !== current) {
+        existing.fileHash = current;
+        const ta = formTextarea(existing.formKey);
+        if (ta && ta.value.trim()) saveDraft(ta.value, existing);
+      }
       activeFilePath = newForm.filePath;
       selectionStart = newForm.startLine;
       selectionEnd = newForm.endLine;
@@ -5742,7 +5762,6 @@
   async function submitComment(body, formObj) {
     if (!body.trim() || !formObj) return null;
     rememberKeyboardFocusFromForm(formObj);
-    clearDraft(formObj);
     let created;
     const filePath = formObj.filePath;
     const file = getFileByPath(filePath);
@@ -5769,6 +5788,7 @@
         } else {
           payload.start_line = formObj.startLine;
           payload.end_line = formObj.endLine;
+          if (formObj.fileHash) payload.file_hash = formObj.fileHash;
         }
         if (formObj.quote) payload.quote = formObj.quote;
         if (formObj.quoteOffset !== null && formObj.quoteOffset !== undefined) payload.quote_offset = formObj.quoteOffset;
@@ -5779,6 +5799,11 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
+        if (res.status === 409 && formObj.fileHash) {
+          if (file.fileHash === formObj.fileHash) showFilesChangedToast();
+          window.crit.shared.showToast('This file changed after you selected these lines. Reload the file if needed, then select the lines again. Your text is kept.', { kind: 'error' });
+          return null;
+        }
         if (!res.ok) throw new Error('Server returned ' + res.status);
         const newComment = await res.json();
         file.comments.push(newComment);
@@ -5787,9 +5812,11 @@
       }
     } catch (err) {
       console.error('Error saving comment:', err);
+      window.crit.shared.showToast('Could not save the comment. Try again.', { kind: 'error' });
       return null;
     }
 
+    clearDraft(formObj);
     removeForm(formObj.formKey);
     if (getFormsForFile(filePath).length === 0) {
       if (activeFilePath === filePath) {
@@ -5849,6 +5876,7 @@
       afterBlockIndex: formObj.afterBlockIndex,
       editingId: formObj.editingId,
       side: formObj.side || '',
+      fileHash: formObj.fileHash,
       scope: formObj.scope || '',
       body: body,
       savedAt: Date.now()
@@ -5864,6 +5892,7 @@
       afterBlockIndex: formObj.afterBlockIndex,
       editingId: formObj.editingId,
       side: formObj.side || '',
+      fileHash: formObj.fileHash,
       scope: formObj.scope || '',
       body: body,
       savedAt: Date.now()
@@ -5927,6 +5956,7 @@
           endLine: draft.endLine,
           editingId: draft.editingId,
           side: draft.side || '',
+          fileHash: draft.fileHash || '',
           scope: draft.scope || '',
           draftBody: draft.body || ''
         };
@@ -10448,6 +10478,7 @@
         form: {
           filePath: sel.filePath, afterBlockIndex: null, startLine: sel.startLine, endLine: sel.endLine,
           editingId: null, side: sel.side || undefined, quote: sel.quote, quoteOffset: sel.quoteOffset,
+          fileHash: commentFileHash(sel.filePath, sel.side),
         },
       };
     }
@@ -10542,6 +10573,7 @@
         startLine: range.startLine,
         endLine: range.endLine,
         editingId: null,
+        fileHash: commentFileHash(range.filePath),
         quote: quote,
         quoteOffset: quoteOffset
       },
@@ -10575,9 +10607,8 @@
   // A pinned template comments the resolved selection in one click, as `c`
   // then typing the template would. The key is the comment's own, so no open
   // form or draft is touched.
-  async function submitPinnedTemplate(form, text) {
-    const created = await submitComment(text, Object.assign({}, form, { formKey: 'pinned:' + Date.now() }));
-    if (!created) window.crit.shared.showToast('Could not save the comment. Try again.', { kind: 'error' });
+  function submitPinnedTemplate(form, text) {
+    return submitComment(text, Object.assign({}, form, { formKey: 'pinned:' + Date.now() }));
   }
 
   // A template's own shortcut comments the current selection with it, mouse
