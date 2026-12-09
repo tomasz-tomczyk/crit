@@ -636,11 +636,7 @@ func ShowLoginHint() {
 // loadShareConfig loads the merged config of the current repository, the
 // same way share.loadShareConfig does.
 func loadShareConfig() config.Config {
-	cfg, err := config.LoadCurrentConfig()
-	if err != nil {
-		return config.Config{}
-	}
-	return cfg
+	return config.LoadCurrentConfigOrGlobal()
 }
 
 func resolveAuthToken(cfg config.Config) string {

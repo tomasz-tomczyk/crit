@@ -3275,6 +3275,18 @@ func (s *Session) RepoName() string {
 	return RepoNameFor(s.Mode, s.RepoRoot)
 }
 
+// ShareRepoName is the repo_name sent with a shared review: RepoName when
+// the session is in a repository, else empty. Outside a repository RepoName
+// is a local folder name, which is not sent.
+func (s *Session) ShareRepoName() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.VCS == nil {
+		return ""
+	}
+	return RepoNameFor(s.Mode, s.RepoRoot)
+}
+
 // SessionInfo returns metadata about the session for the API.
 type SessionInfo struct {
 	Mode            string            `json:"mode"` // "files" or "git"

@@ -1212,10 +1212,32 @@ func UnlessSessionTakenOver(key string, pid int, fn func()) {
 		return
 	}
 	defer releaseSessionLock(lock)
-	if entry, err := ReadSessionFile(key); err == nil && entry.PID != pid {
+	if owner, ok := SessionOwnerPID(key); ok && owner != pid {
 		return
 	}
 	fn()
+}
+
+// SessionOwnerPID returns the PID of the daemon registered under key: the
+// one in the current state root's session file, else a running daemon in
+// another root. A dead file in another root names no owner. It is left over
+// from an earlier daemon, and treating it as a newer one would skip this
+// daemon's stop and cleanup.
+func SessionOwnerPID(key string) (int, bool) {
+	dirs, err := allSessionsDirs()
+	if err != nil {
+		return 0, false
+	}
+	for i, dir := range dirs {
+		entry, err := readSessionFileIn(dir, key)
+		if err != nil {
+			continue
+		}
+		if i == 0 || isDaemonAlive(entry) {
+			return entry.PID, true
+		}
+	}
+	return 0, false
 }
 
 // waitForExit polls until proc has exited or timeout elapses, and reports

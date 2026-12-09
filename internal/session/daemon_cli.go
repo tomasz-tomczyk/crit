@@ -96,12 +96,12 @@ func stopDaemonOnApproval(approved bool, entry daemon.SessionEntry, key string, 
 	case daemon.ShutdownWrongDaemon:
 		return
 	case daemon.ShutdownUnavailable:
-		file, err := daemon.ReadSessionFile(key)
+		owner, ok := daemon.SessionOwnerPID(key)
 		switch {
-		case err != nil:
+		case !ok:
 			// The daemon removed its session file, so it is already shutting
 			// down for another client.
-		case file.PID != entry.PID:
+		case owner != entry.PID:
 			// A newer daemon has the key; this one is not ours to signal or
 			// clean up after.
 			return

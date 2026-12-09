@@ -242,3 +242,34 @@ func TestListAllSessions_LinkedLegacyRootCountsOnce(t *testing.T) {
 		t.Fatalf("ListSessionsForCWDWithKeys = %+v, %v; want one", entries, err)
 	}
 }
+
+// A dead session file left in another state root must not count as a newer
+// daemon: approve would then skip the stop and cleanup_on_approve.
+func TestSessionOwnerPID_IgnoresDeadFileInOtherRoot(t *testing.T) {
+	_, xdgSessions, legacySessions := twoStateRoots(t)
+	port := healthyPort(t)
+	const key = "ownerkey1234"
+
+	writeJSON(t, filepath.Join(legacySessions, key+".json"), SessionEntry{PID: 999999, Port: 1}) // dead
+	if pid, ok := SessionOwnerPID(key); ok {
+		t.Fatalf("SessionOwnerPID = %d, true; want no owner for a dead file in another root", pid)
+	}
+	ran := false
+	UnlessSessionTakenOver(key, 4242, func() { ran = true })
+	if !ran {
+		t.Error("cleanup skipped because of a dead session file in another root")
+	}
+
+	// A running daemon in another root does own the key.
+	writeJSON(t, filepath.Join(legacySessions, key+".json"), SessionEntry{PID: os.Getpid(), Port: port})
+	if pid, ok := SessionOwnerPID(key); !ok || pid != os.Getpid() {
+		t.Fatalf("SessionOwnerPID = %d, %v; want the live daemon in the legacy root", pid, ok)
+	}
+
+	// The current root's file names the owner even when its daemon is not
+	// answering yet (it registers before it serves health checks).
+	writeJSON(t, filepath.Join(xdgSessions, key+".json"), SessionEntry{PID: 4343, Port: 1})
+	if pid, ok := SessionOwnerPID(key); !ok || pid != 4343 {
+		t.Fatalf("SessionOwnerPID = %d, %v; want the current root's PID 4343", pid, ok)
+	}
+}

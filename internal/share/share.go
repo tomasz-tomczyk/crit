@@ -1299,11 +1299,7 @@ proxy_auth is set in the global crit config (global config only)`, command)
 // loadShareConfig loads the merged config.Config from the current directory context.
 // Used by share/fetch/unpublish commands to avoid redundant config parsing.
 func loadShareConfig() config.Config {
-	cfg, err := config.LoadCurrentConfig()
-	if err != nil {
-		return config.Config{}
-	}
-	return cfg
+	return config.LoadCurrentConfigOrGlobal()
 }
 
 // resolveShareURL resolves the share service URL from flag > env > config > fallback.

@@ -1205,7 +1205,7 @@ func (s *Server) handleShare(w http.ResponseWriter, r *http.Request) { //nolint:
 	}
 
 	cliArgs := s.shareCLIArgsForSession(s.session.Load())
-	res, err := share.ShareReviewFilesWithCLIArgs(critPath, files, commentPaths, target.URL, target.Auth.Token, s.author, cliArgs, shareReq.Org, shareReq.Visibility, reviewType, s.session.Load().RepoName())
+	res, err := share.ShareReviewFilesWithCLIArgs(critPath, files, commentPaths, target.URL, target.Auth.Token, s.author, cliArgs, shareReq.Org, shareReq.Visibility, reviewType, s.session.Load().ShareRepoName())
 	if err != nil {
 		if errors.Is(err, share.ErrShareUnauthorized) {
 			auth.ClearTargetAuth(target.URL)
@@ -1374,7 +1374,7 @@ func (s *Server) handleSharePayload(w http.ResponseWriter, r *http.Request) {
 	comments, reviewRound := share.LoadCommentsForShare(critPath, filePaths, s.author)
 	cliArgs := share.LoadCliArgsFromReviewFile(critPath)
 	s.setRelaySharedLines(comments)
-	writeJSON(w, share.BuildSharePayload(files, comments, reviewRound, cliArgs, "", "", "", sess.RepoName()))
+	writeJSON(w, share.BuildSharePayload(files, comments, reviewRound, cliArgs, "", "", "", sess.ShareRepoName()))
 }
 
 // handlePreviewPayload returns the share payload for a preview session: it
@@ -1409,7 +1409,7 @@ func (s *Server) handlePreviewPayload(w http.ResponseWriter, r *http.Request) {
 	if reviewRound == 0 {
 		reviewRound = 1
 	}
-	writeJSON(w, share.BuildSharePayload(files, comments, reviewRound, s.shareCLIArgsForSession(sess), "", "", "preview", sess.RepoName()))
+	writeJSON(w, share.BuildSharePayload(files, comments, reviewRound, s.shareCLIArgsForSession(sess), "", "", "preview", sess.ShareRepoName()))
 }
 
 // handleUpsertPayload returns the JSON payload that would be PUT to
@@ -1444,7 +1444,7 @@ func (s *Server) handleUpsertPayload(w http.ResponseWriter, r *http.Request) {
 	cliArgs := s.shareCLIArgsForSession(sess)
 	deleteToken := sess.GetDeleteToken()
 	s.setRelaySharedLines(comments)
-	writeJSON(w, share.BuildUpsertPayload(files, comments, deleteToken, reviewRound, cliArgs, sess.RepoName()))
+	writeJSON(w, share.BuildUpsertPayload(files, comments, deleteToken, reviewRound, cliArgs, sess.ShareRepoName()))
 }
 
 // setRelaySharedLines remembers the comment lines of a payload handed to the
@@ -1525,7 +1525,7 @@ func (s *Server) handleShareReshare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := share.UpsertShareToWeb(existingCfg, files, comments, s.authTokenSnapshot(), sess.RepoName())
+	result, err := share.UpsertShareToWeb(existingCfg, files, comments, s.authTokenSnapshot(), sess.ShareRepoName())
 	if err != nil {
 		s.writeShareTransportError(w, err)
 		return
