@@ -132,9 +132,21 @@
 
   // Apps that render after load (data fetched once the route mounts) add
   // their elements in many small mutation batches, none over the full
-  // re-resolve budget. Re-check pins that are not on the page yet on each
-  // drain, and run the full resolve (which reports to the chrome) only when
-  // one of them now resolves.
+  // re-resolve budget. Re-check pins that are not on the page yet after
+  // drains, and run the full resolve (which reports to the chrome) only when
+  // one of them now resolves. A deleted target stays drifted for good, and
+  // some apps change the DOM every frame, so the check runs at most once per
+  // DRIFT_CHECK_MS, with a trailing run so the last change is not missed.
+  var DRIFT_CHECK_MS = 250;
+  function scheduleDriftCheck() {
+    if (state._driftCheckTimer) return;
+    var wait = Math.max(0, (state._lastDriftCheck || 0) + DRIFT_CHECK_MS - Date.now());
+    state._driftCheckTimer = setTimeout(function () {
+      state._driftCheckTimer = null;
+      state._lastDriftCheck = Date.now();
+      if (driftedPinsNowResolve()) resolveAllPins();
+    }, wait);
+  }
   function driftedPinsNowResolve() {
     if (!state.overlay || !utils || !utils.resolvePin) return false;
     var pathname = window.location.pathname;
@@ -151,8 +163,9 @@
     if (!batcherAPI || !batcherAPI.MutationBatcher) return;
     var batcher = new batcherAPI.MutationBatcher({
       onDrain: function (count, fullReresolve) {
-        if (fullReresolve || driftedPinsNowResolve()) resolveAllPins();
-        else repositionResolvedPins();
+        if (fullReresolve) { resolveAllPins(); return; }
+        repositionResolvedPins();
+        scheduleDriftCheck();
       },
     });
     state.batcher = batcher;
@@ -361,10 +374,20 @@
   function clearNavigationHighlight() {
     if (state._navigationHighlight || state._highlightRetryTimer) onClearHighlight();
   }
+  // Scrolling or typing while the wait runs means the reviewer moved on, so a
+  // target that renders later must not pull the page back to it.
+  function cancelHighlightWait() {
+    if (!state._highlightRetryTimer) return;
+    clearTimeout(state._highlightRetryTimer);
+    state._highlightRetryTimer = null;
+  }
   document.addEventListener('pointerdown', clearNavigationHighlight, true);
   document.addEventListener('keydown', function (ev) {
     if (ev.key === 'Escape') clearNavigationHighlight();
+    else cancelHighlightWait();
   }, true);
+  document.addEventListener('wheel', cancelHighlightWait, { capture: true, passive: true });
+  document.addEventListener('touchmove', cancelHighlightWait, { capture: true, passive: true });
 
   // Phase E: flash a marker for 1500ms when chrome activates a deep-link.
   function onFlashMarker(pinId) {

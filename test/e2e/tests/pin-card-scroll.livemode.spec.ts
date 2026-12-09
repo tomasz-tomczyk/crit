@@ -115,6 +115,37 @@ test.describe('live-mode panel pin-card activation', () => {
     await expect(getIframe(page).locator('#late-target')).toHaveClass(/crit-live-pending-highlight/, { timeout: 5_000 });
   });
 
+  test('scrolling the page while a pin card waits stops the wait', async ({ page, request }) => {
+    const pin = await seedLivePin(request, 'Abandoned late pin', {
+      pathname: '/',
+      css_selector: '#abandoned-target',
+      tag_chain: ['BUTTON'],
+      accessible_name: 'Abandoned',
+      role: 'button',
+      outer_html: '<button id="abandoned-target">Abandoned</button>',
+    });
+    await waitForAgentReady(page);
+
+    await page.locator(`.comment-card[data-id="${pin.id}"]`).click();
+    // The reviewer scrolls on: a target that renders later must not pull the
+    // page back to it.
+    const box = await page.locator('#critLiveIframe').boundingBox();
+    if (!box) throw new Error('no iframe');
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 50);
+    await getIframe(page).locator('body').evaluate((body) => {
+      const late = document.createElement('button');
+      late.id = 'abandoned-target';
+      late.textContent = 'Abandoned';
+      body.appendChild(late);
+    });
+    const target = getIframe(page).locator('#abandoned-target');
+    await expect(target).toBeAttached();
+    // A negative check: give the agent several of its 200ms retries.
+    await page.waitForTimeout(1_000);
+    await expect(target).not.toHaveClass(/crit-live-pending-highlight/);
+  });
+
   test('clicking a pin card on another route waits for load, then highlights its target', async ({ page, request }) => {
     const pin = await seedLivePin(request, 'Dashboard bottom action pin', {
       pathname: '/dashboard',

@@ -2754,6 +2754,9 @@
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
     var composer = document.querySelector('.crit-live-composer-host');
     if (composer && composer.dataset.active) return;
+    // This Esc closes Settings or leaves Pin mode; that is all it does.
+    if (state.mode === 'pin') return;
+    if (state.settingsOverlay && state.settingsOverlay.isOpen && state.settingsOverlay.isOpen()) return;
     try { postToAgent({ type: 'clear-highlight' }); } catch (_) { /* noop */ }
   });
 
