@@ -109,13 +109,26 @@ func isDir(path string) bool {
 	return err == nil && info.IsDir()
 }
 
+// containsPath reports whether list holds path or another name for the same
+// folder: a ~/.crit linked to the XDG state folder (a dotfiles setup) must
+// not be read twice.
 func containsPath(list []string, path string) bool {
+	want := realPath(path)
 	for _, p := range list {
-		if filepath.Clean(p) == filepath.Clean(path) {
+		if realPath(p) == want {
 			return true
 		}
 	}
 	return false
+}
+
+// realPath resolves links in path, falling back to the cleaned path when it
+// cannot be resolved (it may not exist yet).
+func realPath(path string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	return filepath.Clean(path)
 }
 
 func xdgDir(home, envVar, defaultRel string) string {

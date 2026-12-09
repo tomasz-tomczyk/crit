@@ -69,7 +69,7 @@ func TestExportWrappers_Smoke(t *testing.T) {
 		LastShareHash: "stale",
 		ReviewRound:   1,
 	}
-	result, err := UpsertShareToWeb(upsertCfg, []ShareFile{{Path: "a.md", Content: "new"}}, nil, "")
+	result, err := UpsertShareToWeb(upsertCfg, []ShareFile{{Path: "a.md", Content: "new"}}, nil, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

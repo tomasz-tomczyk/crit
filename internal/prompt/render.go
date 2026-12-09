@@ -130,7 +130,7 @@ type HookResult struct {
 
 // RenderHook resolves and renders a mode-less hook (no :mode split) through
 // the same 5-level precedence as finish hooks: project config -> global
-// config -> project .crit/prompts/ file -> global ~/.crit/prompts/ file ->
+// config -> project .crit/prompts/ file -> global prompts folder (userdirs.PromptsDir) file ->
 // stock. data supplies the template variables (snake_case keys, as returned
 // by a TemplateData()-shaped map).
 func RenderHook(globalPrompts, projectPrompts map[string]string, projectDir, homeDir string, useProject bool, hook string, data map[string]any) (HookResult, error) {

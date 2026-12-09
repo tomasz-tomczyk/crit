@@ -229,7 +229,11 @@ type FileEntry struct {
 	// one) and moved into PreviousContent at round-complete. Keeping it
 	// separate means an edit during the round does not change this round's
 	// diff base (#1082). See setNextBase and takeNextRoundBases.
-	nextBase         string
+	nextBase string
+	// nextBaseComments becomes PreviousComments at round-complete.
+	// loadResolvedComments then overwrites it from review.json, so it only
+	// survives when review.json does not parse: then it is the only fallback.
+	// Do not remove it.
 	nextBaseComments []Comment
 	hasNextBase      bool
 
@@ -460,7 +464,7 @@ type Session struct {
 	BaseBranchName string // display name of the base branch (e.g. "production", "master")
 	RepoRoot       string
 	OutputDir      string // custom output directory for the review file (empty = RepoRoot)
-	ReviewFilePath string // centralized review file path (~/.crit/reviews/<key>.json)
+	ReviewFilePath string // centralized review file path (<state folder>/reviews/<key>)
 	// Ephemeral sessions never read or write review state: critJSONPath
 	// returns "". Used for throwaway snapshots such as `crit story`'s scope.
 	Ephemeral bool
@@ -2499,7 +2503,7 @@ func (s *Session) SignalRoundComplete() {
 // ClearAllComments removes all comments from all files and resets comment IDs and review round.
 // Used by the E2E test cleanup endpoint to return the server to a clean initial state.
 // It also removes the review file entry from s.Files and deletes the review file from disk
-// (centralized storage under ~/.crit/reviews/).
+// (centralized storage under the state folder's reviews/).
 func (s *Session) ClearAllComments() {
 	// Hold writeMu for the duration so any in-flight debounced write must
 	// finish (and observe the new writeGen) before we proceed. Without this,
@@ -3249,10 +3253,10 @@ func (s *Session) GetFileDiffSnapshot(path string, ignoreWhitespace bool) (map[s
 	return map[string]any{"hunks": hunks, "previous_content": prevContent}, true
 }
 
-// repoName returns the name the page shows for the session's repository:
+// RepoNameFor returns the name the page shows for the session's repository:
 // the base name of its root. Plan sessions live in crit's state folder, so
 // they get none.
-func repoName(mode, root string) string {
+func RepoNameFor(mode, root string) string {
 	if mode == "plan" || root == "" {
 		return ""
 	}
@@ -3261,6 +3265,26 @@ func repoName(mode, root string) string {
 		return ""
 	}
 	return name
+}
+
+// RepoName is SessionInfo.RepoName: the repository's name, empty for plan
+// sessions and outside a repository. crit also sends it with shared reviews.
+func (s *Session) RepoName() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return RepoNameFor(s.Mode, s.RepoRoot)
+}
+
+// ShareRepoName is the repo_name sent with a shared review: RepoName when
+// the session is in a repository, else empty. Outside a repository RepoName
+// is a local folder name, which is not sent.
+func (s *Session) ShareRepoName() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.VCS == nil {
+		return ""
+	}
+	return RepoNameFor(s.Mode, s.RepoRoot)
 }
 
 // SessionInfo returns metadata about the session for the API.
@@ -3336,7 +3360,7 @@ func (s *Session) GetSessionInfo() SessionInfo {
 		ReviewRound:    s.ReviewRound,
 		ReviewComments: reviewComments,
 		Cwd:            s.RepoRoot,
-		RepoName:       repoName(s.Mode, s.RepoRoot),
+		RepoName:       RepoNameFor(s.Mode, s.RepoRoot),
 		SessionKey:     s.SessionKey,
 		Focus:          s.Focus,
 		LastRangeFocus: s.LastRangeFocus,

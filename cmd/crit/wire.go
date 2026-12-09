@@ -69,8 +69,12 @@ var (
 	atomicWriteFile    = session.AtomicWriteFile
 )
 
+// selectProvider and the GitLab hooks below read the config of the current
+// repository (project config from the repo root, not the current subfolder).
+// The daemon runs in the review's directory and resolves its own config the
+// same way, so inside the daemon this is the review's repo config.
 func selectProvider(explicit forge.Kind) (forge.Provider, error) {
-	cfg := config.LoadConfig("")
+	cfg := config.LoadCurrentConfigOrGlobal()
 	selection := cfg.Forge
 	if explicit != "" && explicit != forge.Auto {
 		selection = string(explicit)
@@ -105,7 +109,7 @@ func glabOwnsHost(host string) bool {
 }
 
 func listOpenGitLabChanges(ctx context.Context) ([]forge.ChangeSummary, error) {
-	provider, err := gitlab.NewProvider(config.LoadConfig("").GitLabURL)
+	provider, err := gitlab.NewProvider(config.LoadCurrentConfigOrGlobal().GitLabURL)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +129,7 @@ func init() {
 		if sha == f.BaseSHA && f.RemoteBaseProject != "" {
 			project = f.RemoteBaseProject
 		}
-		provider, err := gitlab.NewProvider(config.LoadConfig("").GitLabURL)
+		provider, err := gitlab.NewProvider(config.LoadCurrentConfigOrGlobal().GitLabURL)
 		if err != nil {
 			return nil, err
 		}
@@ -134,7 +138,7 @@ func init() {
 		}, sha, path)
 	}
 	session.FetchMRDiffs = func(f session.Focus) ([]session.RemoteDiffFile, error) {
-		provider, err := gitlab.NewProvider(config.LoadConfig("").GitLabURL)
+		provider, err := gitlab.NewProvider(config.LoadCurrentConfigOrGlobal().GitLabURL)
 		if err != nil {
 			return nil, err
 		}
@@ -251,7 +255,7 @@ func wireMRResolveHooks() {
 			if err != nil {
 				return focus.ChangeResolveInfo{}, err
 			}
-			provider, providerErr := gitlab.NewProvider(config.LoadConfig("").GitLabURL)
+			provider, providerErr := gitlab.NewProvider(config.LoadCurrentConfigOrGlobal().GitLabURL)
 			if providerErr != nil {
 				return focus.ChangeResolveInfo{}, providerErr
 			}

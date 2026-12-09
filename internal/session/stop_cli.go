@@ -77,15 +77,15 @@ func RunStop(args []string) error {
 }
 
 func stopAllDaemons(cwd string) error {
-	_, keys := daemon.ListAllSessions()
-	if len(keys) == 0 {
+	live := daemon.ListAllSessions()
+	if len(live) == 0 {
 		daemon.StopAllDaemonsForCWD(cwd)
 		return nil
 	}
 	var stopErrs []error
-	for _, key := range keys {
-		if err := stopDaemonByKey(key); err != nil {
-			stopErrs = append(stopErrs, fmt.Errorf("%s: %w", key, err))
+	for _, s := range live {
+		if err := stopDaemonByKey(s.Key); err != nil {
+			stopErrs = append(stopErrs, fmt.Errorf("%s: %w", s.Key, err))
 		}
 	}
 	return errors.Join(stopErrs...)

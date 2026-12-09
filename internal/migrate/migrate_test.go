@@ -13,6 +13,7 @@ import (
 
 	"github.com/tomasz-tomczyk/crit/internal/daemon"
 	"github.com/tomasz-tomczyk/crit/internal/testutil"
+	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 )
 
 // legacyHome returns a home with a legacy install: a global config, a prompt,
@@ -56,7 +57,7 @@ func read(t *testing.T, path string) string {
 func noRunningReviews(t *testing.T) {
 	t.Helper()
 	orig := runningReviews
-	runningReviews = func(string) []daemon.SessionEntry { return nil }
+	runningReviews = func(string) []daemon.LiveSession { return nil }
 	t.Cleanup(func() { runningReviews = orig })
 }
 
@@ -137,6 +138,54 @@ func TestRun_DryRunMovesNothing(t *testing.T) {
 	}
 }
 
+// An empty ~/.crit has nothing to move but still makes crit treat the install
+// as legacy, so the migration removes it.
+func TestRun_RemovesEmptyLegacyFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows keeps the legacy layout without XDG variables")
+	}
+	home := t.TempDir()
+	testutil.SetFreshHome(t, home)
+	legacy := filepath.Join(home, ".crit")
+	if err := os.Mkdir(legacy, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	noRunningReviews(t)
+	if !userdirs.IsLegacyInstall(home) {
+		t.Fatal("an empty ~/.crit should count as a legacy install before the migration")
+	}
+
+	var out bytes.Buffer
+	if err := run(&out, home, true); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "Would remove the empty folder ~/.crit") {
+		t.Errorf("dry run output:\n%s", out.String())
+	}
+	if _, err := os.Stat(legacy); err != nil {
+		t.Fatalf("dry run removed ~/.crit: %v", err)
+	}
+
+	out.Reset()
+	if err := run(&out, home, false); err != nil {
+		t.Fatalf("run: %v\n%s", err, out.String())
+	}
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		t.Errorf("~/.crit still exists (err=%v)", err)
+	}
+	if userdirs.IsLegacyInstall(home) {
+		t.Error("IsLegacyInstall is still true after the migration")
+	}
+
+	out.Reset()
+	if err := run(&out, home, false); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "Nothing to migrate") {
+		t.Errorf("second run output:\n%s", out.String())
+	}
+}
+
 // One existing target stops the whole migration before anything moves.
 func TestRun_ConflictMovesNothing(t *testing.T) {
 	home := legacyHome(t)
@@ -173,7 +222,7 @@ func TestRun_EmptyTargetFolderIsReplaced(t *testing.T) {
 func TestRun_RefusesWhileReviewsRun(t *testing.T) {
 	home := legacyHome(t)
 	orig := runningReviews
-	runningReviews = func(string) []daemon.SessionEntry { return []daemon.SessionEntry{{PID: 1}} }
+	runningReviews = func(string) []daemon.LiveSession { return []daemon.LiveSession{{Key: "aaaaaaaaaaaa"}} }
 	t.Cleanup(func() { runningReviews = orig })
 
 	err := run(&bytes.Buffer{}, home, false)

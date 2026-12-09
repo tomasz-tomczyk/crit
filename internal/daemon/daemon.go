@@ -92,7 +92,8 @@ var procExists = processExists
 
 const daemonFailureRetention = 10 * time.Minute
 
-// SessionEntry tracks a running daemon process in ~/.crit/sessions/.
+// SessionEntry tracks a running daemon process in the sessions folder of the
+// state folder (userdirs.StateDir).
 type SessionEntry struct {
 	PID        int      `json:"pid"`
 	Port       int      `json:"port"`
@@ -227,13 +228,32 @@ func InvalidSessionIDError(id string) error {
 }
 
 // sessionsDir returns the sessions directory under the crit state root
-// (~/.local/state/crit/sessions, or the legacy ~/.crit/sessions).
+// (userdirs.StateDir). New daemons register here.
 func sessionsDir() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("finding home directory: %w", err)
 	}
 	return filepath.Join(userdirs.StateDir(home), "sessions"), nil
+}
+
+// allSessionsDirs returns the sessions directory of every state root,
+// sessionsDir first (see userdirs.StateDirs). A daemon started with another
+// XDG_STATE_HOME registers in another root, so lookups read all of them.
+func allSessionsDirs() ([]string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, fmt.Errorf("finding home directory: %w", err)
+	}
+	return sessionsDirsIn(userdirs.StateDirs(home)), nil
+}
+
+func sessionsDirsIn(roots []string) []string {
+	dirs := make([]string, 0, len(roots))
+	for _, root := range roots {
+		dirs = append(dirs, filepath.Join(root, "sessions"))
+	}
+	return dirs
 }
 
 // sessionFilePath returns the full path for a session file.
@@ -271,32 +291,76 @@ func AllReviewsDirs() ([]string, error) {
 	return dirs, nil
 }
 
-// LiveSessionsIn returns the sessions in sessionsDir whose daemon is still
-// running. Unlike ListAllSessions it takes the folder (any state root) and
-// leaves dead session files alone.
-func LiveSessionsIn(sessionsDir string) []SessionEntry {
-	dirEntries, err := os.ReadDir(sessionsDir)
-	if err != nil {
-		return nil
+// LiveSession is a running daemon's session file and the sessions folder it
+// was found in.
+type LiveSession struct {
+	Key   string
+	Dir   string
+	Entry SessionEntry
+}
+
+// LiveSessions returns the running daemons registered in any state root of
+// home (userdirs.StateDirs). Unlike ListAllSessions it leaves dead session
+// files alone.
+func LiveSessions(home string) []LiveSession {
+	live, _ := scanSessions(sessionsDirsIn(userdirs.StateDirs(home)), false, nil)
+	return live
+}
+
+// scanSessions reads the session files in dirs and returns those whose
+// daemon still runs and that keep accepts (nil keeps all). With removeDead,
+// the file of a dead daemon is deleted from the folder it was found in. Only
+// a failure to read the first folder (other than it not existing) is
+// returned: that is the folder this process registers in, and the others are
+// best effort.
+func scanSessions(dirs []string, removeDead bool, keep func(SessionEntry) bool) ([]LiveSession, error) {
+	var live []LiveSession
+	for i, dir := range dirs {
+		found, err := scanSessionsIn(dir, removeDead, keep)
+		if err != nil && i == 0 {
+			return nil, err
+		}
+		live = append(live, found...)
 	}
-	var alive []SessionEntry
+	return live, nil
+}
+
+func scanSessionsIn(dir string, removeDead bool, keep func(SessionEntry) bool) ([]LiveSession, error) {
+	dirEntries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("reading sessions dir: %w", err)
+	}
+	var live []LiveSession
 	for _, de := range dirEntries {
-		if !strings.HasSuffix(de.Name(), ".json") {
+		key, ok := strings.CutSuffix(de.Name(), ".json")
+		if !ok {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(sessionsDir, de.Name()))
-		if err != nil {
-			continue
-		}
-		var entry SessionEntry
-		if json.Unmarshal(data, &entry) != nil {
+		entry, err := readSessionFileIn(dir, key)
+		if err != nil || (keep != nil && !keep(entry)) {
 			continue
 		}
 		if isDaemonAlive(entry) {
-			alive = append(alive, entry)
+			live = append(live, LiveSession{Key: key, Dir: dir, Entry: entry})
+		} else if removeDead {
+			removeSessionFileIn(dir, key)
 		}
 	}
-	return alive
+	return live, nil
+}
+
+// splitLive returns the entries and keys of live, in the same order.
+func splitLive(live []LiveSession) ([]SessionEntry, []string) {
+	var entries []SessionEntry
+	var keys []string
+	for _, l := range live {
+		entries = append(entries, l.Entry)
+		keys = append(keys, l.Key)
+	}
+	return entries, keys
 }
 
 // FindReviewDir returns the review folder for key in the first state root
@@ -316,7 +380,7 @@ func FindReviewDir(key string) (string, bool) {
 }
 
 // ReviewFilePath returns the v4 review identity path: a folder named <key>
-// (no extension) under ~/.crit/reviews/. The actual JSON files live inside as
+// (no extension) under ReviewsDir. The actual JSON files live inside as
 // <key>/review.json and <key>/snapshots.json — see reviewPathsFor.
 func ReviewFilePath(key string) (string, error) {
 	dir, err := ReviewsDir()
@@ -326,7 +390,8 @@ func ReviewFilePath(key string) (string, error) {
 	return filepath.Join(dir, key), nil
 }
 
-// WriteSessionFile writes a session entry to ~/.crit/sessions/<key>.json.
+// WriteSessionFile writes a session entry to <key>.json in the current state
+// folder's sessions folder.
 func WriteSessionFile(key string, entry SessionEntry) error {
 	path, err := sessionFilePath(key)
 	if err != nil {
@@ -339,13 +404,50 @@ func WriteSessionFile(key string, entry SessionEntry) error {
 	return config.AtomicWriteFile(path, data, 0600)
 }
 
-// ReadSessionFile reads a session entry from ~/.crit/sessions/<key>.json.
+// ReadSessionFile reads key's session entry from the first state root that
+// has one (see allSessionsDirs).
 func ReadSessionFile(key string) (SessionEntry, error) {
-	path, err := sessionFilePath(key)
+	_, entry, err := findSessionFile(key)
+	return entry, err
+}
+
+// findSessionFile returns the sessions folder holding key's session file and
+// its entry, searching every state root. A file whose daemon is alive wins
+// over a dead one found earlier, so a stale file in one root cannot hide a
+// running daemon in another; with none alive, the first file found is
+// returned. When no root has a file, the error is the one from the current
+// root.
+func findSessionFile(key string) (string, SessionEntry, error) {
+	dirs, err := allSessionsDirs()
 	if err != nil {
-		return SessionEntry{}, err
+		return "", SessionEntry{}, err
 	}
-	data, err := os.ReadFile(path)
+	var firstErr error
+	firstDir := ""
+	var firstEntry SessionEntry
+	for _, dir := range dirs {
+		entry, err := readSessionFileIn(dir, key)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if isDaemonAlive(entry) {
+			return dir, entry, nil
+		}
+		if firstDir == "" {
+			firstDir, firstEntry = dir, entry
+		}
+	}
+	if firstDir != "" {
+		return firstDir, firstEntry, nil
+	}
+	return "", SessionEntry{}, firstErr
+}
+
+func readSessionFileIn(dir, key string) (SessionEntry, error) {
+	data, err := os.ReadFile(filepath.Join(dir, key+".json"))
 	if err != nil {
 		return SessionEntry{}, err
 	}
@@ -356,32 +458,57 @@ func ReadSessionFile(key string) (SessionEntry, error) {
 	return entry, nil
 }
 
-// RemoveSessionFile deletes a session file and its log, and deletes the lock
-// file only when no client holds it.
+// RemoveSessionFile deletes key's session file and log from the current
+// state root, and deletes the lock file only when no client holds it.
 func RemoveSessionFile(key string) {
-	path, err := sessionFilePath(key)
+	dir, err := sessionsDir()
 	if err != nil {
 		return
 	}
-	os.Remove(path)
+	removeSessionFileIn(dir, key)
+}
+
+// RemoveSessionFileEverywhere is RemoveSessionFile for every state root.
+// Cleanup calls it once a review is deleted so no root keeps a session file
+// for it.
+func RemoveSessionFileEverywhere(key string) {
+	dirs, err := allSessionsDirs()
+	if err != nil {
+		return
+	}
+	for _, dir := range dirs {
+		removeSessionFileIn(dir, key)
+	}
+}
+
+// removeSessionFileIn is RemoveSessionFile for the sessions folder dir.
+func removeSessionFileIn(dir, key string) {
+	os.Remove(filepath.Join(dir, key+".json"))
 	// Keep a held lock in place: startup calls this after acquiring that lock.
-	dir := filepath.Dir(path)
 	os.Remove(filepath.Join(dir, key+".log"))
 	removeLockIfFree(filepath.Join(dir, key+".lock"))
 }
 
-// FindAliveSession looks up a session by key and returns it if alive.
-// Cleans up stale session files for dead processes.
+// FindAliveSession looks up a session by key in every state root and returns
+// it if its daemon is alive, so a CLI does not start a second daemon for a
+// review already running under another root. Cleans up stale session files
+// for dead processes.
 func FindAliveSession(key string) (SessionEntry, bool) {
-	entry, err := ReadSessionFile(key)
+	dirs, err := allSessionsDirs()
 	if err != nil {
 		return SessionEntry{}, false
 	}
-	if !isDaemonAlive(entry) {
-		RemoveSessionFile(key)
-		return SessionEntry{}, false
+	for _, dir := range dirs {
+		entry, err := readSessionFileIn(dir, key)
+		if err != nil {
+			continue
+		}
+		if isDaemonAlive(entry) {
+			return entry, true
+		}
+		removeSessionFileIn(dir, key)
 	}
-	return entry, true
+	return SessionEntry{}, false
 }
 
 // ListSessionsForCWD returns all alive sessions whose CWD matches.
@@ -423,90 +550,40 @@ func listSessionsForCWD(cwd string) ([]SessionEntry, []string) {
 	return sessions, keys
 }
 
-// ListAllSessions returns all alive registered sessions and their registry
-// keys, regardless of working directory. It cleans up stale session files as a
-// side effect.
-func ListAllSessions() ([]SessionEntry, []string) {
-	dir, err := sessionsDir()
+// ListAllSessions returns every running daemon in every state root,
+// regardless of working directory. It deletes dead session files from the
+// folder they were found in.
+func ListAllSessions() []LiveSession {
+	dirs, err := allSessionsDirs()
 	if err != nil {
-		return nil, nil
+		return nil
 	}
-	dirEntries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, nil
-	}
-	var alive []SessionEntry
-	var keys []string
-	for _, de := range dirEntries {
-		if !strings.HasSuffix(de.Name(), ".json") {
-			continue
-		}
-		key := strings.TrimSuffix(de.Name(), ".json")
-		data, err := os.ReadFile(filepath.Join(dir, de.Name()))
-		if err != nil {
-			continue
-		}
-		var entry SessionEntry
-		if err := json.Unmarshal(data, &entry); err != nil {
-			continue
-		}
-		if isDaemonAlive(entry) {
-			alive = append(alive, entry)
-			keys = append(keys, key)
-		} else {
-			RemoveSessionFile(key)
-		}
-	}
-	return alive, keys
+	live, _ := scanSessions(dirs, true, nil)
+	return live
 }
 
-// scanSessionsForCWD walks the session registry and returns the alive sessions
-// matching cwd plus their keys. Cleans up stale session files as a side
-// effect. A missing registry directory yields an empty result and nil error;
-// a directory-resolution or read failure is returned so the exported
-// ListSessionsForCWD can surface it.
+// scanSessionsForCWD returns the alive sessions matching cwd in every state
+// root, plus their keys. Cleans up stale session files as a side effect. A
+// missing registry directory yields an empty result and nil error; a failure
+// to resolve or read the current root's directory is returned so the
+// exported ListSessionsForCWD can surface it.
 func scanSessionsForCWD(cwd string) ([]SessionEntry, []string, error) {
-	dir, err := sessionsDir()
+	dirs, err := allSessionsDirs()
 	if err != nil {
 		return nil, nil, fmt.Errorf("resolving sessions dir: %w", err)
-	}
-	dirEntries, err := os.ReadDir(dir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil, nil
-		}
-		return nil, nil, fmt.Errorf("reading sessions dir: %w", err)
 	}
 	// Normalize on both sides so a session stored from any path style
 	// matches a probe with another style (matters on Windows where
 	// os.Getwd returns backslashes but tests/fixtures may use POSIX paths).
 	cwdSlash := filepath.ToSlash(cwd)
-	var alive []SessionEntry
-	var keys []string
-	for _, de := range dirEntries {
-		if !strings.HasSuffix(de.Name(), ".json") {
-			continue
-		}
-		key := strings.TrimSuffix(de.Name(), ".json")
-		data, err := os.ReadFile(filepath.Join(dir, de.Name()))
-		if err != nil {
-			continue
-		}
-		var entry SessionEntry
-		if err := json.Unmarshal(data, &entry); err != nil {
-			continue
-		}
-		if filepath.ToSlash(entry.CWD) != cwdSlash {
-			continue
-		}
-		if isDaemonAlive(entry) {
-			alive = append(alive, entry)
-			keys = append(keys, key)
-		} else {
-			RemoveSessionFile(key)
-		}
+	live, err := scanSessions(dirs, true, func(e SessionEntry) bool {
+		return filepath.ToSlash(e.CWD) == cwdSlash
+	})
+	if err != nil {
+		return nil, nil, err
 	}
-	return alive, keys, nil
+	entries, keys := splitLive(live)
+	return entries, keys, nil
 }
 
 // findSessionForCWDBranch scans all alive sessions for the given cwd and branch.
@@ -531,11 +608,7 @@ func findSessionForCWDBranch(cwd, branch string) (entry SessionEntry, key string
 // subdirectory (e.g. repo/api) but `crit comment` is run from a different
 // subdirectory or the repo root itself.
 func ListSessionsForRepoRoot(repoRoot string) ([]SessionEntry, []string) {
-	dir, err := sessionsDir()
-	if err != nil {
-		return nil, nil
-	}
-	dirEntries, err := os.ReadDir(dir)
+	dirs, err := allSessionsDirs()
 	if err != nil {
 		return nil, nil
 	}
@@ -545,31 +618,11 @@ func ListSessionsForRepoRoot(repoRoot string) ([]SessionEntry, []string) {
 	// using POSIX form so the prefix check works regardless of origin.
 	repoRootSlash := filepath.ToSlash(repoRoot)
 	prefix := repoRootSlash + "/"
-	var alive []SessionEntry
-	var keys []string
-	for _, de := range dirEntries {
-		if !strings.HasSuffix(de.Name(), ".json") {
-			continue
-		}
-		key := strings.TrimSuffix(de.Name(), ".json")
-		data, err := os.ReadFile(filepath.Join(dir, de.Name()))
-		if err != nil {
-			continue
-		}
-		var entry SessionEntry
-		if err := json.Unmarshal(data, &entry); err != nil {
-			continue
-		}
-		entryCWD := filepath.ToSlash(entry.CWD)
-		if entryCWD != repoRootSlash && !strings.HasPrefix(entryCWD, prefix) {
-			continue
-		}
-		if isDaemonAlive(entry) {
-			alive = append(alive, entry)
-			keys = append(keys, key)
-		}
-	}
-	return alive, keys
+	live, _ := scanSessions(dirs, false, func(e SessionEntry) bool {
+		entryCWD := filepath.ToSlash(e.CWD)
+		return entryCWD == repoRootSlash || strings.HasPrefix(entryCWD, prefix)
+	})
+	return splitLive(live)
 }
 
 // isDaemonAlive checks if the daemon process is running AND responding to HTTP.
@@ -1141,10 +1194,10 @@ func waitOrKill(proc *os.Process) (gone bool, err error) {
 	return waitForExit(proc, stopWait), nil
 }
 
-// sessionOwnedBy reports whether key's session file still names the daemon
-// with the given PID.
-func sessionOwnedBy(key string, pid int) bool {
-	entry, err := ReadSessionFile(key)
+// sessionOwnedBy reports whether key's session file in the sessions folder
+// dir still names the daemon with the given PID.
+func sessionOwnedBy(dir, key string, pid int) bool {
+	entry, err := readSessionFileIn(dir, key)
 	return err == nil && entry.PID == pid
 }
 
@@ -1159,10 +1212,32 @@ func UnlessSessionTakenOver(key string, pid int, fn func()) {
 		return
 	}
 	defer releaseSessionLock(lock)
-	if entry, err := ReadSessionFile(key); err == nil && entry.PID != pid {
+	if owner, ok := SessionOwnerPID(key); ok && owner != pid {
 		return
 	}
 	fn()
+}
+
+// SessionOwnerPID returns the PID of the daemon registered under key: the
+// one in the current state root's session file, else a running daemon in
+// another root. A dead file in another root names no owner. It is left over
+// from an earlier daemon, and treating it as a newer one would skip this
+// daemon's stop and cleanup.
+func SessionOwnerPID(key string) (int, bool) {
+	dirs, err := allSessionsDirs()
+	if err != nil {
+		return 0, false
+	}
+	for i, dir := range dirs {
+		entry, err := readSessionFileIn(dir, key)
+		if err != nil {
+			continue
+		}
+		if i == 0 || isDaemonAlive(entry) {
+			return entry.PID, true
+		}
+	}
+	return 0, false
 }
 
 // waitForExit polls until proc has exited or timeout elapses, and reports
@@ -1178,36 +1253,37 @@ func waitForExit(proc *os.Process, timeout time.Duration) bool {
 	return true
 }
 
-// StopDaemon stops the daemon for the given session key.
+// StopDaemon stops the daemon for the given session key. It acts on the
+// session file in the state root where the session was found.
 func StopDaemon(key string) error {
-	entry, err := ReadSessionFile(key)
+	dir, entry, err := findSessionFile(key)
 	if err != nil {
 		return fmt.Errorf("no session found: %w", err)
 	}
 
 	// Verify this PID is actually our crit daemon (not a reused PID)
 	if !isDaemonAlive(entry) {
-		RemoveSessionFile(key)
+		removeSessionFileIn(dir, key)
 		return nil
 	}
 
 	proc, err := os.FindProcess(entry.PID)
 	if err != nil {
-		RemoveSessionFile(key)
+		removeSessionFileIn(dir, key)
 		return nil //nolint:nilerr // process not found, session already cleaned up
 	}
 
 	switch RequestShutdown(entry) {
 	case ShutdownWrongDaemon:
-		if sessionOwnedBy(key, entry.PID) {
-			RemoveSessionFile(key)
+		if sessionOwnedBy(dir, key, entry.PID) {
+			removeSessionFileIn(dir, key)
 		}
 		return nil
 	case ShutdownUnavailable:
 		// A daemon already shutting down for another client removed its
 		// session file before it stopped answering; that client kills it if
 		// it hangs.
-		if !sessionOwnedBy(key, entry.PID) {
+		if !sessionOwnedBy(dir, key, entry.PID) {
 			waitForExit(proc, stopWait)
 			return nil
 		}
@@ -1225,8 +1301,8 @@ func StopDaemon(key string) error {
 	}
 	// A daemon that stopped gracefully removed its own file, and a successor
 	// may own the key by now.
-	if sessionOwnedBy(key, entry.PID) {
-		RemoveSessionFile(key)
+	if sessionOwnedBy(dir, key, entry.PID) {
+		removeSessionFileIn(dir, key)
 	}
 	return nil
 }

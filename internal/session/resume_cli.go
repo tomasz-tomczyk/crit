@@ -30,8 +30,8 @@ var (
 	readReviewsDir = os.ReadDir
 )
 
-// resumableReview is one review folder under ~/.crit/reviews, whether or not a
-// daemon is still serving it.
+// resumableReview is one review folder under a state folder's reviews/,
+// whether or not a daemon is still serving it.
 type resumableReview struct {
 	key        string
 	cwd        string
@@ -152,10 +152,10 @@ func listResumableReviews() ([]resumableReview, error) {
 }
 
 func runningSessionKeys() map[string]bool {
-	_, keys := daemon.ListAllSessions()
-	running := make(map[string]bool, len(keys))
-	for _, key := range keys {
-		running[key] = true
+	live := daemon.ListAllSessions()
+	running := make(map[string]bool, len(live))
+	for _, s := range live {
+		running[s.Key] = true
 	}
 	return running
 }

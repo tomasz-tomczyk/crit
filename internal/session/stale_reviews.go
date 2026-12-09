@@ -130,26 +130,19 @@ func checkStaleReviewFolder(revDir string, de os.DirEntry, key string, cutoff ti
 	}, true
 }
 
+// buildActiveSessionSet returns the keys of the daemons running in any state
+// root. The sweep only deletes reviews in the current root, but a daemon in
+// another root can serve one of them (crit --session finds a review in any
+// root), so the running check covers them all. Dead session files in other
+// roots are left alone.
 func buildActiveSessionSet() map[string]bool {
-	sessDir, _ := daemon.SessionsDir()
 	active := make(map[string]bool)
-	sessEntries, err := os.ReadDir(sessDir)
+	home, err := os.UserHomeDir()
 	if err != nil {
 		return active
 	}
-	for _, se := range sessEntries {
-		if !strings.HasSuffix(se.Name(), ".json") {
-			continue
-		}
-		key := strings.TrimSuffix(se.Name(), ".json")
-		data, err := os.ReadFile(filepath.Join(sessDir, se.Name()))
-		if err != nil {
-			continue
-		}
-		var entry daemon.SessionEntry
-		if json.Unmarshal(data, &entry) == nil && daemon.IsDaemonAlive(entry) {
-			active[key] = true
-		}
+	for _, l := range daemon.LiveSessions(home) {
+		active[l.Key] = true
 	}
 	return active
 }
@@ -191,21 +184,4 @@ func checkStaleReview(revDir string, de os.DirEntry, key string, cutoff time.Tim
 		age:      time.Since(updatedAt),
 		comments: commentCount,
 	}, true
-}
-
-func deleteStaleReviews(stale []staleReview) int {
-	sessDir, _ := daemon.SessionsDir()
-	deleted := 0
-	for _, s := range stale {
-		if !removeStaleReviewPath(s.path) {
-			continue
-		}
-		deleted++
-		if sessDir != "" {
-			os.Remove(filepath.Join(sessDir, s.key+".json"))
-			os.Remove(filepath.Join(sessDir, s.key+".lock"))
-			os.Remove(filepath.Join(sessDir, s.key+".log"))
-		}
-	}
-	return deleted
 }

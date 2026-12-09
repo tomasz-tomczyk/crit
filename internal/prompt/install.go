@@ -19,13 +19,13 @@ var stockStoryPromptFiles = []string{
 	"on_story_generate.md",
 }
 
-// InstallPrompts copies stock finish templates into destDir (typically ~/.crit/prompts or .crit/prompts).
+// InstallPrompts copies stock finish templates into destDir (typically the global prompts folder or a project's .crit/prompts).
 func InstallPrompts(destDir string, force bool) error {
 	return installStockFiles(destDir, force, stockPromptFiles)
 }
 
 // InstallStoryPrompt copies the stock on_story_generate template into destDir
-// (typically ~/.crit/prompts or .crit/prompts).
+// (typically the global prompts folder or a project's .crit/prompts).
 func InstallStoryPrompt(destDir string, force bool) error {
 	return installStockFiles(destDir, force, stockStoryPromptFiles)
 }

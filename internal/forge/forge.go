@@ -83,16 +83,14 @@ type ChangeSummary struct {
 	Provider    Kind     `json:"provider"`
 }
 
-// PullRequest and PushRequest carry the already-tokenized CLI arguments while
-// the existing GitHub implementation is migrated behind this boundary. The
+// PullRequest and PushRequest carry the parsed CLI options to a provider. The
 // provider owns platform-specific validation and review-file persistence.
 type PullRequest struct {
 	Repo       RepoContext
 	ChangeSpec string
 	OutputDir  string
 	SessionID  string
-	Viewed     bool     // also sync viewed files (GitHub only)
-	Args       []string // compatibility path for direct provider callers
+	Viewed     bool // also sync viewed files (GitHub only)
 }
 
 type PushRequest struct {
@@ -103,9 +101,8 @@ type PushRequest struct {
 	DryRun     bool
 	Message    string
 	Event      string
-	Commit     string   // commit the review was made for (--commit); empty = latest
-	Viewed     bool     // also sync viewed files (GitHub only)
-	Args       []string // compatibility path for direct provider callers
+	Commit     string // commit the review was made for (--commit); empty = latest
+	Viewed     bool   // also sync viewed files (GitHub only)
 }
 
 type PullResult struct {

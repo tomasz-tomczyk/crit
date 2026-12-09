@@ -3477,24 +3477,6 @@ func TestMergeGHComments_ThreadResolvedViaReplyID(t *testing.T) {
 	}
 }
 
-func TestShortSHAString(t *testing.T) {
-	cases := []struct {
-		in, want string
-	}{
-		{"abc1234567890", "abc1234"},
-		{"abc1234", "abc1234"},
-		{"ab", "ab"},
-		{"", ""},
-	}
-	for _, tc := range cases {
-		t.Run(tc.in, func(t *testing.T) {
-			if got := shortSHAString(tc.in); got != tc.want {
-				t.Errorf("shortSHAString(%q) = %q, want %q", tc.in, got, tc.want)
-			}
-		})
-	}
-}
-
 func TestBodyHashAtPush(t *testing.T) {
 	h1 := bodyHashAtPush("hello")
 	h2 := bodyHashAtPush("hello")

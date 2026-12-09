@@ -11,7 +11,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/tomasz-tomczyk/crit/internal/clicmd"
 	"github.com/tomasz-tomczyk/crit/internal/forge"
 	"github.com/tomasz-tomczyk/crit/internal/review"
 	"github.com/tomasz-tomczyk/crit/internal/session"
@@ -27,69 +26,6 @@ type pushFlags struct {
 	sessionID string
 	event     string
 	commit    string // --commit as given; resolved with vcs.ResolveCommitSHA
-}
-
-func parsePushFlags(args []string) (pushFlags, error) {
-	flags := pushFlags{event: "comment"}
-	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case "--dry-run":
-			flags.dryRun = true
-		case "--message", "-m":
-			if i+1 >= len(args) {
-				return flags, fmt.Errorf("%s requires a value", args[i])
-			}
-			i++
-			flags.message = args[i]
-		case "--output", "-o":
-			if i+1 >= len(args) {
-				return flags, fmt.Errorf("%s requires a value", args[i])
-			}
-			i++
-			flags.outputDir = args[i]
-		case "--session":
-			if i+1 >= len(args) {
-				return flags, fmt.Errorf("--session requires a value")
-			}
-			i++
-			flags.sessionID = args[i]
-		case "--event", "-e":
-			if i+1 >= len(args) {
-				return flags, fmt.Errorf("%s requires a value", args[i])
-			}
-			i++
-			flags.event = strings.ToLower(args[i])
-		case "--commit":
-			if i+1 >= len(args) {
-				return flags, fmt.Errorf("--commit requires a value")
-			}
-			i++
-			flags.commit = args[i]
-		default:
-			if flags.spec != "" {
-				return flags, usagePushError()
-			}
-			flags.spec = args[i]
-		}
-	}
-	return flags, validatePushEvent(flags)
-}
-
-func validatePushEvent(flags pushFlags) error {
-	switch flags.event {
-	case "comment", "approve", "request-changes":
-	default:
-		return fmt.Errorf("invalid --event %q (expected comment, approve, or request-changes)", flags.event)
-	}
-	if flags.event == "request-changes" && flags.message == "" {
-		return fmt.Errorf("--event request-changes requires --message")
-	}
-	return nil
-}
-
-func usagePushError() error {
-	fmt.Fprintln(os.Stderr, "Usage: crit push [--session <id>] [--dry-run] [--event <type>] [--message <msg>] [--commit <sha>] [--output <dir>] [mr-iid|url]")
-	return clicmd.ExitError{Code: 1, Err: errors.New("exit")}
 }
 
 type pushCandidate struct {
@@ -137,13 +73,6 @@ func runPush(ctx context.Context, request forge.PushRequest) (forge.PushResult, 
 	flags := pushFlags{spec: request.ChangeSpec, dryRun: request.DryRun, message: request.Message, outputDir: request.OutputDir, sessionID: request.SessionID, event: request.Event, commit: request.Commit}
 	if flags.event == "" {
 		flags.event = "comment"
-	}
-	if request.Args != nil {
-		var err error
-		flags, err = parsePushFlags(request.Args)
-		if err != nil {
-			return forge.PushResult{}, err
-		}
 	}
 	commitSHA := ""
 	if flags.commit != "" {
@@ -289,7 +218,7 @@ func runPush(ctx context.Context, request forge.PushRequest) (forge.PushResult, 
 		// this; the 409 covers a push that lands while drafts are published.
 		if _, err := runAPI(ctx, repo.Host, projectEndpoint(id, "/approve"), "POST", map[string]any{"sha": refs.HeadSHA}); err != nil {
 			if isConflictAPIError(err) {
-				return result, fmt.Errorf("comments published, but MR !%d head moved past %s; approval not submitted: %w", id.Number, shortSHA(refs.HeadSHA), err)
+				return result, fmt.Errorf("comments published, but MR !%d head moved past %s; approval not submitted: %w", id.Number, vcs.ShortSHA(refs.HeadSHA), err)
 			}
 			return result, fmt.Errorf("comments published, but GitLab approval failed: %w", err)
 		}
@@ -326,7 +255,7 @@ func pushDiffRefs(ctx context.Context, repo forge.RepoContext, id forge.ChangeID
 	}
 	if event == "approve" {
 		return diffRefs{}, fmt.Errorf("MR !%d head moved past %s (now %s); approval not submitted and nothing was posted",
-			id.Number, shortSHA(commitSHA), shortSHA(mr.DiffRefs.HeadSHA))
+			id.Number, vcs.ShortSHA(commitSHA), vcs.ShortSHA(mr.DiffRefs.HeadSHA))
 	}
 	version, err := findMRVersion(ctx, repo, id, commitSHA)
 	if err != nil {
@@ -355,16 +284,9 @@ func findMRVersion(ctx context.Context, repo forge.RepoContext, id forge.ChangeI
 			}
 		}
 		if len(batch) < perPage {
-			return mrVersion{}, fmt.Errorf("commit %s is not a version of MR !%d; nothing was posted", shortSHA(commitSHA), id.Number)
+			return mrVersion{}, fmt.Errorf("commit %s is not a version of MR !%d; nothing was posted", vcs.ShortSHA(commitSHA), id.Number)
 		}
 	}
-}
-
-func shortSHA(sha string) string {
-	if len(sha) > 7 {
-		return sha[:7]
-	}
-	return sha
 }
 
 func savePartialGitLabPush(saved *pushReview, cj session.CritJSON, operationErr error) error {

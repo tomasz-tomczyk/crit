@@ -9,7 +9,7 @@ var absPath = filepath.Abs
 
 // ReviewsDir returns the reviews directory under a crit data root:
 // {dataRoot}/reviews. dataRoot must be non-empty; the empty/default case is
-// daemon.ReviewsDir (~/.crit/reviews).
+// daemon.ReviewsDir (<state folder>/reviews, see userdirs.StateDir).
 func ReviewsDir(dataRoot string) (string, error) {
 	abs, err := absPath(dataRoot)
 	if err != nil {
@@ -21,8 +21,8 @@ func ReviewsDir(dataRoot string) (string, error) {
 // Identity resolves a session key under a crit data root to the review
 // identity folder: {dataRoot}/reviews/{key}.
 //
-// --output / config output means this data root (same role as ~/.crit for
-// reviews). Reusing the same root keeps keyed, per-branch behavior; it does
+// --output / config output means this data root (same role as the state folder,
+// userdirs.StateDir, for reviews). Reusing the same root keeps keyed, per-branch behavior; it does
 // not pin a single fixed review folder.
 func Identity(dataRoot, key string) (string, error) {
 	dir, err := ReviewsDir(dataRoot)

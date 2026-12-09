@@ -17,7 +17,6 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/tomasz-tomczyk/crit/internal/daemon"
 	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 )
 
@@ -110,16 +109,6 @@ func (p *Plan) add(from, to string) {
 	p.Moves = append(p.Moves, m)
 }
 
-// RunningReviews returns the daemons still running from any state root. A
-// running daemon keeps writing to the legacy folders, so the migration waits.
-func RunningReviews(home string) []daemon.SessionEntry {
-	var alive []daemon.SessionEntry
-	for _, root := range userdirs.StateDirs(home) {
-		alive = append(alive, daemon.LiveSessionsIn(filepath.Join(root, "sessions"))...)
-	}
-	return alive
-}
-
 // Execute runs a plan without conflicts. It stops at the first failure and
 // returns what it moved so far; the rest stays in the legacy layout, and
 // running the migration again picks up where it stopped. ~/.crit is removed
@@ -135,7 +124,7 @@ func Execute(p Plan) ([]Move, error) {
 		}
 		moved = append(moved, m)
 	}
-	if _, linked := symlinkTarget(p.LegacyDir); !linked && isEmptyDir(p.LegacyDir) {
+	if removableLegacyDir(p.LegacyDir) {
 		if err := os.Remove(p.LegacyDir); err != nil {
 			return moved, fmt.Errorf("removing %s: %w", p.LegacyDir, err)
 		}
@@ -241,6 +230,13 @@ func exists(path string) bool {
 // folder does not count: it holds nothing to lose.
 func occupied(path string) bool {
 	return exists(path) && !isEmptyDir(path)
+}
+
+// removableLegacyDir reports whether dir is an empty folder, not a link,
+// that the migration may remove.
+func removableLegacyDir(dir string) bool {
+	_, linked := symlinkTarget(dir)
+	return !linked && isEmptyDir(dir)
 }
 
 func isEmptyDir(path string) bool {

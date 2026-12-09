@@ -3,6 +3,7 @@ package github
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -194,6 +195,32 @@ func TestRunPush_CommitNotInPRPostsNothing(t *testing.T) {
 				t.Fatal("a review was created despite a bad pin")
 			}
 		})
+	}
+}
+
+// GitHub lists at most prCommitsListLimit commits, so a pin missing from a
+// full list may be a later commit: crit warns instead of refusing.
+func TestRunPush_CommitNotInFullCommitListWarns(t *testing.T) {
+	commits := make([]string, prCommitsListLimit)
+	for i := range commits {
+		commits[i] = ghOtherSHA
+	}
+	log, _ := installPushFakeGH(t, commits...)
+	dir := savePushTestReview(t, pinnedRangeReview())
+	var runErr error
+	stderr := captureStderr(t, func() {
+		runErr = RunPush([]string{"--dry-run", "--commit", ghPinnedSHA, "--output", dir, "7"})
+	})
+	if runErr != nil {
+		t.Fatalf("RunPush = %v, want a warning instead of an error", runErr)
+	}
+	want := fmt.Sprintf("Warning: PR #7 has %d or more commits and GitHub lists only the first %d; could not check that 1111111 is one of them", prCommitsListLimit, prCommitsListLimit)
+	if !strings.Contains(stderr, want) {
+		t.Fatalf("stderr missing warning:\n%s", stderr)
+	}
+	calls, _ := os.ReadFile(log)
+	if !strings.Contains(string(calls), "pulls/7/commits") {
+		t.Fatalf("pin check did not run:\n%s", calls)
 	}
 }
 

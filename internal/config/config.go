@@ -550,7 +550,7 @@ func mergeProjectHooks(merged *Config, project Config) {
 // Runtime defaults (share_url, ignore_patterns) are applied when no config
 // file explicitly sets those fields. share_url is global-only — project config
 // cannot override it. To suppress the share_url default, set it to "" in
-// ~/.crit.config.json.
+// the global config file.
 func LoadConfig(projectDir string) Config { //nolint:gocyclo // Config precedence is kept explicit for auditability.
 	// 1. Global config
 	global, globalPresence, err := LoadConfigFile(GlobalConfigPath())
@@ -733,7 +733,7 @@ func CustomCSSPath() string {
 	return userdirs.CustomCSS(home)
 }
 
-// SaveGlobalConfig performs a read-modify-write on ~/.crit.config.json.
+// SaveGlobalConfig performs a read-modify-write on the global config file.
 // It uses map[string]json.RawMessage to preserve unknown keys.
 // The apply function receives the raw map and should set or delete keys as needed.
 // The file is written with 0600 permissions since it may contain auth_token.

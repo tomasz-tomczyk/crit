@@ -34,21 +34,6 @@ func savePinnedReview(t *testing.T, outputDir string) {
 	}})
 }
 
-func TestParseGitLabPushFlagsCommit(t *testing.T) {
-	flags, err := parsePushFlags([]string{"--commit", "HEAD", "7"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if flags.commit != "HEAD" || flags.spec != "7" {
-		t.Fatalf("flags = %+v", flags)
-	}
-	if _, err := parsePushFlags([]string{"--commit"}); err == nil {
-		t.Fatal("--commit without a value unexpectedly accepted")
-	}
-}
-
-// When the pinned commit is an older MR version, diff notes are positioned
-// against that version's refs, not the MR's current diff_refs.
 func TestRunPushPinnedCommitUsesMatchingVersionRefs(t *testing.T) {
 	outputDir := isolatedReviewOutput(t)
 	savePinnedReview(t, outputDir)

@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tomasz-tomczyk/crit/internal/clicmd"
 	"github.com/tomasz-tomczyk/crit/internal/forge"
 	"github.com/tomasz-tomczyk/crit/internal/review"
 	"github.com/tomasz-tomczyk/crit/internal/session"
@@ -26,33 +25,6 @@ func savePushReview(t *testing.T, outputDir string, cj session.CritJSON) string 
 		t.Fatal(err)
 	}
 	return identity
-}
-
-func TestParseGitLabPushFlags(t *testing.T) {
-	flags, err := parsePushFlags([]string{"--dry-run", "-e", "request-changes", "-m", "fix it", "-o", "reviews", "7"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !flags.dryRun || flags.event != "request-changes" || flags.message != "fix it" || flags.outputDir != "reviews" || flags.spec != "7" {
-		t.Fatalf("flags = %+v", flags)
-	}
-	flags, err = parsePushFlags([]string{"--session", "bbbbbbbbbbbb", "--dry-run", "9"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if flags.sessionID != "bbbbbbbbbbbb" || !flags.dryRun || flags.spec != "9" {
-		t.Fatalf("session flags = %+v", flags)
-	}
-	for _, args := range [][]string{{"--message"}, {"--output"}, {"--event"}, {"--event", "bad"}, {"--event", "request-changes", "7"}, {"--session"}} {
-		if _, err := parsePushFlags(args); err == nil {
-			t.Errorf("parsePushFlags(%v) unexpectedly succeeded", args)
-		}
-	}
-	_, err = parsePushFlags([]string{"1", "2"})
-	var exitErr clicmd.ExitError
-	if !errors.As(err, &exitErr) || exitErr.Code != 1 {
-		t.Fatalf("duplicate specs error = %v", err)
-	}
 }
 
 func TestRunPushDryRun(t *testing.T) {

@@ -124,7 +124,7 @@ func daemonArgsForReconnect(sessionKey string, cliArgs []string, stale daemon.Se
 }
 
 // appendReconnectPathFlags adds --output or --plan-dir/--name when the review
-// folder is outside the default ~/.crit/reviews/<key> layout.
+// folder is outside the default <state folder>/reviews/<key> layout.
 func appendReconnectPathFlags(sessionKey string, args []string, reviewDir string) []string {
 	defaultDir, err := daemon.ReviewFilePath(sessionKey)
 	if err == nil && filepath.Clean(reviewDir) == filepath.Clean(defaultDir) {

@@ -168,8 +168,11 @@ func shareFileEntries(files []ShareFile) []map[string]any {
 	return entries
 }
 
-// buildSharePayload constructs the JSON payload for POST /api/reviews.
-func BuildSharePayload(files []ShareFile, comments []ShareComment, reviewRound int, cliArgs []string, org, visibility, reviewType string) map[string]any {
+// BuildSharePayload constructs the JSON payload for POST /api/reviews.
+// repoName is the repository name crit shows in its header
+// (session.SessionInfo.RepoName); it is sent as the top-level "repo_name" key
+// and left out when empty (plan sessions, outside a repository).
+func BuildSharePayload(files []ShareFile, comments []ShareComment, reviewRound int, cliArgs []string, org, visibility, reviewType, repoName string) map[string]any {
 	fileList := shareFileEntries(files)
 	if comments == nil {
 		comments = []ShareComment{}
@@ -191,11 +194,13 @@ func BuildSharePayload(files []ShareFile, comments []ShareComment, reviewRound i
 	if reviewType != "" {
 		payload["review_type"] = reviewType
 	}
+	addRepoName(payload, repoName)
 	return payload
 }
 
 // BuildUpsertPayload constructs the JSON payload for PUT /api/reviews/:token.
-func BuildUpsertPayload(files []ShareFile, comments []ShareComment, deleteToken string, reviewRound int, cliArgs []string) map[string]any {
+// repoName is sent as in BuildSharePayload.
+func BuildUpsertPayload(files []ShareFile, comments []ShareComment, deleteToken string, reviewRound int, cliArgs []string, repoName string) map[string]any {
 	fileList := shareFileEntries(files)
 	if comments == nil {
 		comments = []ShareComment{}
@@ -209,7 +214,15 @@ func BuildUpsertPayload(files []ShareFile, comments []ShareComment, deleteToken 
 	if len(cliArgs) > 0 {
 		payload["cli_args"] = cliArgs
 	}
+	addRepoName(payload, repoName)
 	return payload
+}
+
+// addRepoName sets the optional top-level "repo_name" key.
+func addRepoName(payload map[string]any, repoName string) {
+	if repoName != "" {
+		payload["repo_name"] = repoName
+	}
 }
 
 // ShareReviewFilesResult is the outcome of a fresh share upload.
@@ -285,22 +298,22 @@ func remapPreviewCommentFiles(comments []ShareComment, entryPath string) {
 // shareReviewFiles loads comments + cli_args from the review file at critPath
 // and POSTs the files to crit-web. Used by both the CLI (`crit share`) and the
 // server's POST /api/share endpoint so payload wiring stays in one place.
-func ShareReviewFiles(critPath string, files []ShareFile, filePaths []string, svcURL, authToken, fallbackAuthor, org, visibility, reviewType string) (ShareReviewFilesResult, error) {
+func ShareReviewFiles(critPath string, files []ShareFile, filePaths []string, svcURL, authToken, fallbackAuthor, org, visibility, reviewType, repoName string) (ShareReviewFilesResult, error) {
 	return ShareReviewFilesWithCLIArgs(
 		critPath, files, filePaths, svcURL, authToken, fallbackAuthor,
-		LoadCliArgsFromReviewFile(critPath), org, visibility, reviewType,
+		LoadCliArgsFromReviewFile(critPath), org, visibility, reviewType, repoName,
 	)
 }
 
 // ShareReviewFilesWithCLIArgs is ShareReviewFiles with caller-supplied CLI
 // metadata. Server-backed sessions use it so a first share can preserve the
 // live session arguments before review.json has been written.
-func ShareReviewFilesWithCLIArgs(critPath string, files []ShareFile, filePaths []string, svcURL, authToken, fallbackAuthor string, cliArgs []string, org, visibility, reviewType string) (ShareReviewFilesResult, error) {
+func ShareReviewFilesWithCLIArgs(critPath string, files []ShareFile, filePaths []string, svcURL, authToken, fallbackAuthor string, cliArgs []string, org, visibility, reviewType, repoName string) (ShareReviewFilesResult, error) {
 	// For a preview, filePaths are the session's on-disk paths, which is where
 	// the comments are stored.
 	comments, reviewRound := LoadShareComments(critPath, files, filePaths, filePaths, fallbackAuthor, reviewType)
 
-	url, deleteToken, err := shareFilesToWeb(files, comments, svcURL, reviewRound, authToken, cliArgs, org, visibility, reviewType)
+	url, deleteToken, err := shareFilesToWeb(files, comments, svcURL, reviewRound, authToken, cliArgs, org, visibility, reviewType, repoName)
 	if err != nil {
 		return ShareReviewFilesResult{}, err
 	}
@@ -313,8 +326,8 @@ func ShareReviewFilesWithCLIArgs(critPath string, files []ShareFile, filePaths [
 }
 
 // shareFilesToWeb uploads files to a crit-web instance and returns the share URL and delete token.
-func shareFilesToWeb(files []ShareFile, comments []ShareComment, shareURL string, reviewRound int, authToken string, cliArgs []string, org, visibility, reviewType string) (string, string, error) {
-	payload := BuildSharePayload(files, comments, reviewRound, cliArgs, org, visibility, reviewType)
+func shareFilesToWeb(files []ShareFile, comments []ShareComment, shareURL string, reviewRound int, authToken string, cliArgs []string, org, visibility, reviewType, repoName string) (string, string, error) {
+	payload := BuildSharePayload(files, comments, reviewRound, cliArgs, org, visibility, reviewType, repoName)
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return "", "", fmt.Errorf("marshaling payload: %w", err)
@@ -826,7 +839,7 @@ type upsertResult struct {
 
 // upsertShareToWeb pushes an updated review to crit-web via PUT.
 // If the content hash matches LastShareHash (no changes), returns without calling PUT.
-func upsertShareToWeb(cfg session.CritJSON, files []ShareFile, comments []ShareComment, authToken string) (upsertResult, error) {
+func upsertShareToWeb(cfg session.CritJSON, files []ShareFile, comments []ShareComment, authToken, repoName string) (upsertResult, error) {
 	result := upsertResult{URL: cfg.ShareURL, ReviewRound: cfg.ReviewRound}
 
 	currentHash := computeShareHash(files, comments)
@@ -848,7 +861,7 @@ func upsertShareToWeb(cfg session.CritJSON, files []ShareFile, comments []ShareC
 	}
 	apiURL := strings.TrimRight(baseURL, "/") + "/api/reviews/" + token
 
-	payload := BuildUpsertPayload(files, comments, cfg.DeleteToken, cfg.ReviewRound, cfg.CliArgs)
+	payload := BuildUpsertPayload(files, comments, cfg.DeleteToken, cfg.ReviewRound, cfg.CliArgs, repoName)
 
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -1286,11 +1299,7 @@ proxy_auth is set in the global crit config (global config only)`, command)
 // loadShareConfig loads the merged config.Config from the current directory context.
 // Used by share/fetch/unpublish commands to avoid redundant config parsing.
 func loadShareConfig() config.Config {
-	cfg, err := config.LoadCurrentConfig()
-	if err != nil {
-		return config.Config{}
-	}
-	return cfg
+	return config.LoadCurrentConfigOrGlobal()
 }
 
 // resolveShareURL resolves the share service URL from flag > env > config > fallback.

@@ -33,13 +33,6 @@ type (
 	bodyRewriter   = func(string) string
 )
 
-func shortSHAString(sha string) string {
-	if len(sha) <= 7 {
-		return sha
-	}
-	return sha[:7]
-}
-
 // bodyHashAtPush returns a short stable digest of a comment body. We use
 // the first 16 hex chars (64 bits) of SHA-256 — collision risk is
 // negligible at single-PR scale (≤50 comments) and keeps review files
