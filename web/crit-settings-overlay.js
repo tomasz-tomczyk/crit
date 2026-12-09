@@ -189,6 +189,8 @@
     var tabsEl = overlay.querySelector('.settings-tabs[role="tablist"]');
     on(tabsEl, 'keydown', function (e) {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      // Only the tabs themselves; the Close button also sits in this row.
+      if (!e.target || !e.target.closest || !e.target.closest('.settings-tab[data-tab]')) return;
       var tabBtns = Array.prototype.slice.call(this.querySelectorAll('.settings-tab[data-tab]'));
       if (tabBtns.length === 0) return;
       var current = -1;

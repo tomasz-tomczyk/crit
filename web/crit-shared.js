@@ -303,6 +303,39 @@
     return hours + 'h ' + minutes + 'm';
   }
 
+  function copyWithTextarea(text) {
+    var previous = document.activeElement;
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    try {
+      ta.select();
+      if (!document.execCommand('copy')) throw new Error('copy failed');
+    } finally {
+      ta.remove();
+      if (previous && previous.focus) previous.focus({ preventScroll: true });
+    }
+  }
+
+  // copyText — copy text to the clipboard. Returns a promise that rejects
+  // when nothing was copied, so callers show "Copied" only on success.
+  // navigator.clipboard needs a secure context. A plain-http tailnet address
+  // (crit --host 100.x.y.z) is not one, so fall back to execCommand there,
+  // and also when the clipboard API refuses (permission, unfocused page).
+  function copyText(text) {
+    var nav = window.navigator;
+    if (nav && nav.clipboard && window.isSecureContext) {
+      return nav.clipboard.writeText(text).catch(function () { copyWithTextarea(text); });
+    }
+    return new Promise(function (resolve) {
+      copyWithTextarea(text);
+      resolve();
+    });
+  }
+
   // Wire up the summary receipt copy button (once).
   var _summaryBtnWired = false;
   function wireSummaryCopyBtn() {
@@ -314,7 +347,7 @@
       var receipt = btn.closest('.summary-receipt');
       var text = receipt ? receipt.getAttribute('data-copy-text') : '';
       if (!text) return;
-      navigator.clipboard.writeText(text).then(function () {
+      copyText(text).then(function () {
         btn.classList.add('copied');
         var iconCopy = btn.querySelector('.icon-copy');
         var iconCheck = btn.querySelector('.icon-check');
@@ -325,7 +358,7 @@
           if (iconCopy) iconCopy.style.display = '';
           if (iconCheck) iconCheck.style.display = 'none';
         }, 1800);
-      });
+      }).catch(function () { /* nothing copied: keep the copy icon */ });
     });
   }
 
@@ -604,7 +637,7 @@
       }
 
       if (getSetting('copyPromptOnFinish', false) === true) {
-        try { await navigator.clipboard.writeText(prompt); } catch (_) {}
+        try { await copyText(prompt); } catch (_) {}
       }
 
       var closeMs;
@@ -1252,6 +1285,7 @@
   window.crit.shared = {
     pathCompare,
     escapeHTML,
+    copyText,
     applyAutoTextDirection,
     fetchJSON,
     getCookie,

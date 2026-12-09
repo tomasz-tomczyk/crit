@@ -663,6 +663,7 @@ function makeAutoCloseSandbox(fetchImpl) {
     closed: false,
     close: () => { win.closeCalls = (win.closeCalls || 0) + 1; },
     closeCalls: 0,
+    isSecureContext: true,
   };
   win.navigator = { clipboard: { writeText: async () => {} } };
   const fn = new Function(
@@ -1343,4 +1344,65 @@ test('runFinishReview does not POST /api/finish when the server stops during the
   });
   assert.equal(result, null);
   assert.equal(fetched, false);
+});
+
+// ----- copyText: clipboard with an execCommand fallback -----
+// A plain-http host (crit --host 100.x.y.z) is not a secure context, so
+// navigator.clipboard is missing there and copyText falls back to a hidden
+// textarea + execCommand('copy').
+function makeCopySandbox({ secure, clipboard, execResult = true }) {
+  const copied = [];
+  const appended = [];
+  let focused = false;
+  const previous = { focus: () => { focused = true; } };
+  const doc = {
+    cookie: '',
+    activeElement: previous,
+    body: { appendChild: (el) => { appended.push(el); } },
+    createElement: (tag) => {
+      const el = {
+        tagName: tag.toUpperCase(), value: '', style: {}, removed: false,
+        setAttribute() {},
+        select() { doc._selected = el; },
+        remove() { el.removed = true; },
+      };
+      return el;
+    },
+    execCommand: (cmd) => {
+      if (cmd === 'copy' && execResult) copied.push(doc._selected.value);
+      return execResult;
+    },
+  };
+  const win = { isSecureContext: secure, navigator: clipboard ? { clipboard } : {} };
+  new Function('window', 'document', src)(win, doc);
+  return { shared: win.crit.shared, copied, appended, wasFocused: () => focused };
+}
+
+test('copyText uses navigator.clipboard in a secure context', async () => {
+  const written = [];
+  const sb = makeCopySandbox({ secure: true, clipboard: { writeText: async (t) => { written.push(t); } } });
+  await sb.shared.copyText('hello');
+  assert.deepEqual(written, ['hello']);
+  assert.deepEqual(sb.copied, []);
+});
+
+test('copyText falls back to execCommand on a plain-http host', async () => {
+  const sb = makeCopySandbox({ secure: false, clipboard: null });
+  await sb.shared.copyText('http link');
+  assert.deepEqual(sb.copied, ['http link']);
+  assert.equal(sb.appended.length, 1);
+  assert.equal(sb.appended[0].removed, true, 'the textarea is removed');
+  assert.equal(sb.wasFocused(), true, 'focus goes back to where it was');
+});
+
+test('copyText falls back to execCommand when the clipboard API refuses', async () => {
+  const sb = makeCopySandbox({ secure: true, clipboard: { writeText: async () => { throw new Error('denied'); } } });
+  await sb.shared.copyText('fallback');
+  assert.deepEqual(sb.copied, ['fallback']);
+});
+
+test('copyText rejects when nothing could be copied', async () => {
+  const sb = makeCopySandbox({ secure: false, clipboard: null, execResult: false });
+  await assert.rejects(sb.shared.copyText('nope'), /copy failed/);
+  assert.equal(sb.appended[0].removed, true);
 });

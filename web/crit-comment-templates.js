@@ -386,13 +386,11 @@
    * Build the template bar element.
    * @param {Object} opts
    * @param {function(string): void} opts.onInsert — called with template text when user picks one
-   * @param {function(string): void} opts.onSaveNew — called with body text to save as a new template
    * @param {function(Object): void} opts.onEdit — called with a template item to edit it
    * @returns {HTMLElement} the bar element (caller inserts into DOM)
    */
   function buildTemplateBar(opts) {
     var onInsert = opts.onInsert;
-    var onSaveNew = opts.onSaveNew;
     var onEdit = opts.onEdit;
 
     var bar = document.createElement('div');
@@ -411,28 +409,43 @@
         .concat(items.filter(function (item) { return !item.pinned; }))
         .forEach(function (item) {
         var tmpl = item.text;
-        var chip = document.createElement('button');
+        // The chip holds two sibling buttons: one inserts the template, the
+        // other (when onEdit is given) edits it. A button inside a button is
+        // not valid HTML and a screen reader can't reach it.
+        var chip = document.createElement('span');
         chip.className = 'template-chip' + (item.pinned ? ' template-chip--pinned' : '');
-        chip.title = item.pinned ? tmpl + '\n(pinned to the selection toolbar)' : tmpl;
+
+        var insert = document.createElement('button');
+        insert.type = 'button';
+        insert.className = 'template-chip-insert';
+        insert.title = item.pinned ? tmpl + '\n(pinned to the selection toolbar)' : tmpl;
 
         if (item.emoji) {
           var emoji = document.createElement('span');
           emoji.className = 'template-chip-emoji';
           emoji.setAttribute('aria-hidden', 'true');
           emoji.textContent = item.emoji;
-          chip.appendChild(emoji);
+          insert.appendChild(emoji);
         }
 
         var label = document.createElement('span');
         label.className = 'template-chip-label';
         label.textContent = templateLabel(item);
-        chip.appendChild(label);
+        insert.appendChild(label);
+
+        insert.addEventListener('click', function (e) {
+          e.preventDefault();
+          if (onInsert) onInsert(tmpl);
+        });
+        chip.appendChild(insert);
 
         if (onEdit) {
-          var edit = document.createElement('span');
+          var edit = document.createElement('button');
+          edit.type = 'button';
           edit.className = 'template-chip-edit';
           edit.innerHTML = EDIT_ICON;
           edit.title = 'Edit template';
+          edit.setAttribute('aria-label', 'Edit "' + templateLabel(item) + '"');
           edit.addEventListener('click', function (e) {
             e.preventDefault();
             e.stopPropagation();
@@ -440,11 +453,6 @@
           });
           chip.appendChild(edit);
         }
-
-        chip.addEventListener('click', function (e) {
-          e.preventDefault();
-          if (onInsert) onInsert(tmpl);
-        });
 
         bar.appendChild(chip);
       });
@@ -455,14 +463,6 @@
     // Expose a refresh handle; notifyChange calls it after every change.
     bar._populate = populate;
     bars.add(new WeakRef(bar));
-
-    // Wire up the onSaveNew callback so external "save template" buttons can
-    // call bar._saveNew(body, { emoji, shortcut, pinned }) and the bar
-    // refreshes automatically.
-    bar._saveNew = function (body, changes) {
-      if (!addTemplate(body, changes)) return;
-      if (onSaveNew) onSaveNew(body);
-    };
 
     return bar;
   }
@@ -537,12 +537,7 @@
         prompt.textContent = 'Press keys…';
         button.appendChild(prompt);
       } else if (value) {
-        value.split('+').forEach(function (part, i) {
-          if (i > 0) button.appendChild(document.createTextNode('+'));
-          var kbd = document.createElement('kbd');
-          kbd.textContent = part;
-          button.appendChild(kbd);
-        });
+        appendKeys(button, value);
       } else {
         var none = document.createElement('span');
         none.className = 'shortcut-unassigned';

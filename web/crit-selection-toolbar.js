@@ -351,7 +351,6 @@
       const style = opts.buttonStyle ? opts.buttonStyle() : 'both';
       if (icon) icon.hidden = style === 'text';
       label.hidden = style === 'icon' && !!icon;
-      button.classList.toggle('crit-selection-toolbar-btn--icon', style === 'icon' && !!icon);
     }
 
     function renderShortcut() {

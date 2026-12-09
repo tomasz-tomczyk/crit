@@ -125,6 +125,8 @@ test('renderSettingsTab: code-review mode renders theme + width + hide-resolved'
   assert.match(html, /data-settings-width="compact"/);
   assert.match(html, /data-settings-width="default"/);
   assert.match(html, /data-settings-width="wide"/);
+  assert.match(html, /data-settings-width="default" aria-pressed="true"/);
+  assert.match(html, /data-settings-width="wide" aria-pressed="false"/);
   assert.match(html, /id="hideResolvedToggle"/);
 });
 
@@ -685,8 +687,8 @@ test('renderSettingsTab: Selection toolbar has its switch, then Advanced with po
   assert.match(select, /^<option value="top-cursor" selected>Top, closest to the cursor<\/option><option value="bottom-cursor">/);
   assert.match(select, /value="bottom-center"/);
   assert.doesNotMatch(select, /value="off"/);
-  assert.deepEqual([...html.matchAll(/data-toolbar-style="([^"]+)">([^<]+)</g)].map((m) => [m[1], m[2]]),
-    [['icon', 'Icon'], ['text', 'Text'], ['both', 'Both']]);
+  assert.deepEqual([...html.matchAll(/data-toolbar-style="([^"]+)" aria-pressed="(true|false)">([^<]+)</g)].map((m) => [m[1], m[2], m[3]]),
+    [['icon', 'false', 'Icon'], ['text', 'false', 'Text'], ['both', 'true', 'Both']]);
   assert.match(html, /class="settings-pill-btn active" data-toolbar-style="both"/);
   // Hide switches, off by default like "Hide resolved comments".
   assert.match(html, />Hide Comment shortcut</);
@@ -729,7 +731,8 @@ test('renderShortcutsPane: comment templates with a shortcut close the list', ()
   assert.deepEqual([...group.matchAll(/data-template-index="(\d+)"/g)].map((m) => m[1]), ['0', '2']);
   assert.match(group, /<kbd>Alt<\/kbd>\+<kbd>p<\/kbd>/);
   assert.match(group, /Comment the selection: Ask for tests/);
-  assert.match(group, /aria-label="Change the shortcut of the template Accepted"/);
+  // Same name as restoreBindingLabel gives it after a capture.
+  assert.match(group, /aria-label="Change shortcut for Comment &quot;Accepted&quot;"/);
 });
 
 test('renderShortcutsPane: no template group without templates that have a shortcut', () => {

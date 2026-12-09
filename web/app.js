@@ -263,9 +263,8 @@
   // panel's copy of the card keeps a plain label (scrollToCommentRef covers
   // it, and the panel is not where the quote is).
   function linkLineRefToQuote(card, comment, filePath) {
-    const file = getFileByPath(filePath);
     if (!comment.quote || comment.resolved || comment.drifted || comment.scope === 'file') return;
-    if (!file) return;
+    if (!getFileByPath(filePath)) return;
     const label = card.querySelector('.comment-line-ref');
     if (!label) return;
     label.tabIndex = 0;
@@ -307,35 +306,8 @@
     return true;
   }
 
-  function copyWithTextarea(text) {
-    const previous = document.activeElement;
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.setAttribute('readonly', '');
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    try {
-      ta.select();
-      if (!document.execCommand('copy')) throw new Error('copy failed');
-    } finally {
-      ta.remove();
-      if (previous && previous.focus) previous.focus({ preventScroll: true });
-    }
-  }
-
-  // navigator.clipboard needs a secure context. A plain-http tailnet address
-  // (crit --host 100.x.y.z) is not one, so fall back to execCommand there,
-  // and also when the clipboard API refuses (permission, unfocused page).
-  function copyText(text) {
-    if (navigator.clipboard && window.isSecureContext) {
-      return navigator.clipboard.writeText(text).catch(function() { copyWithTextarea(text); });
-    }
-    return new Promise(function(resolve) {
-      copyWithTextarea(text);
-      resolve();
-    });
-  }
+  // Falls back to execCommand on plain-http hosts (see crit-shared.js).
+  const copyText = window.crit.shared.copyText;
 
   function setCommentLinkButtonState(btn, copied) {
     const label = copied ? 'Link copied' : 'Copy link to comment';
@@ -1460,7 +1432,7 @@
       branchCopyBtn.innerHTML = ICON_COPY_PATH;
       branchCopyBtn.addEventListener('click', function() {
         const originalLabel = branchCopyBtn.getAttribute('aria-label');
-        navigator.clipboard.writeText(session.branch).then(function() {
+        copyText(session.branch).then(function() {
           branchCopyBtn.innerHTML = ICON_COPY_PATH_CHECK;
           branchCopyBtn.setAttribute('aria-label', 'Copied!');
           setTimeout(function() { branchCopyBtn.innerHTML = ICON_COPY_PATH; branchCopyBtn.setAttribute('aria-label', originalLabel); }, 1500);
@@ -1485,7 +1457,7 @@
       headerCopyBtn.addEventListener('click', function() {
         const originalLabel = headerCopyBtn.getAttribute('aria-label');
         const abs = session.cwd ? session.cwd + '/' + session.files[0].path : session.files[0].path;
-        navigator.clipboard.writeText(abs).then(function() {
+        copyText(abs).then(function() {
           headerCopyBtn.innerHTML = ICON_COPY_PATH_CHECK;
           headerCopyBtn.setAttribute('aria-label', 'Copied!');
           setTimeout(function() { headerCopyBtn.innerHTML = ICON_COPY_PATH; headerCopyBtn.setAttribute('aria-label', originalLabel); }, 1500);
@@ -3953,7 +3925,7 @@
         e.stopPropagation();
         const originalLabel = copyPathBtn.getAttribute('aria-label');
         const abs = session.cwd ? session.cwd + '/' + filePath : filePath;
-        navigator.clipboard.writeText(abs).then(function() {
+        copyText(abs).then(function() {
           copyPathBtn.innerHTML = ICON_COPY_PATH_CHECK;
           copyPathBtn.setAttribute('aria-label', 'Copied!');
           setTimeout(function() { copyPathBtn.innerHTML = ICON_COPY_PATH; copyPathBtn.setAttribute('aria-label', originalLabel); }, 1500);
@@ -7165,7 +7137,6 @@
       showLineRef: true,
       showReplyInput: true,
     });
-    linkLineRefToQuote(parts.card, comment, filePath);
 
     const unresolveBtn = document.createElement('button');
     unresolveBtn.className = 'resolve-btn resolve-btn--active';
@@ -7855,7 +7826,7 @@
   document.getElementById('waitingClipboard').addEventListener('click', async function() {
     const prompt = document.getElementById('waitingPrompt').textContent;
     try {
-      await navigator.clipboard.writeText(prompt);
+      await copyText(prompt);
       const el = document.getElementById('waitingClipboard');
       const label = el.querySelector('.copy-label');
       label.textContent = 'Copied';
@@ -8483,7 +8454,7 @@
     const url = anchor.href;
     history.replaceState(null, '', hash);
     scrollToHashHeading();
-    navigator.clipboard.writeText(url).then(function() {
+    copyText(url).then(function() {
       anchor.classList.add('heading-anchor-copied');
       setTimeout(function() { anchor.classList.remove('heading-anchor-copied'); }, 1500);
     }).catch(function() { return; });
@@ -9070,7 +9041,7 @@
       sha.title = 'Copy full SHA';
       sha.setAttribute('aria-label', 'Copy commit SHA ' + c.sha);
       sha.addEventListener('click', function() {
-        navigator.clipboard.writeText(c.sha).then(function() {
+        copyText(c.sha).then(function() {
           sha.textContent = 'Copied';
           setTimeout(function() { sha.textContent = c.short_sha; }, 1200);
         }).catch(function() { sha.textContent = c.short_sha; });
@@ -12009,7 +11980,7 @@
         e.stopPropagation();
         const originalLabel = copyPathBtn.getAttribute('aria-label');
         const abs = session.cwd ? session.cwd + '/' + filePath : filePath;
-        navigator.clipboard.writeText(abs).then(function() {
+        copyText(abs).then(function() {
           copyPathBtn.innerHTML = ICON_COPY_PATH_CHECK;
           copyPathBtn.setAttribute('aria-label', 'Copied!');
           setTimeout(function() { copyPathBtn.innerHTML = ICON_COPY_PATH; copyPathBtn.setAttribute('aria-label', originalLabel); }, 1500);
