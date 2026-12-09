@@ -37,6 +37,13 @@ var ErrCommentFileChanged = errors.New("file changed since the comment was opene
 // file bodies in the DOM.
 const lazyFileThreshold = 25
 
+// isLazyIndex reports whether the file at index i of a list of n files is
+// loaded on demand: lists over lazyFileThreshold load only their first
+// lazyFileThreshold files up front.
+func isLazyIndex(n, i int) bool {
+	return n > lazyFileThreshold && i >= lazyFileThreshold
+}
+
 // computeFileHash returns the hex-encoded SHA256 hash of data.
 func computeFileHash(data []byte) string {
 	h := sha256.Sum256(data)
@@ -848,7 +855,7 @@ func populateEagerFileDiff(fe *FileEntry, fc vcs.FileChange, baseRef, root strin
 func eagerDiffPaths(changes []vcs.FileChange) []string {
 	var paths []string
 	for i, fc := range changes {
-		if len(changes) > lazyFileThreshold && i >= lazyFileThreshold {
+		if isLazyIndex(len(changes), i) {
 			break
 		}
 		switch {
@@ -1057,7 +1064,7 @@ func newGitSession(v vcs.VCS, ignorePatterns []string, requireChanges bool) (*Se
 			Generated: vcs.IsGenerated(fc.Path, s.generatedRules),
 		}
 
-		if len(changes) > lazyFileThreshold && i >= lazyFileThreshold {
+		if isLazyIndex(len(changes), i) {
 			populateLazyFile(fe, fc, numstats, true)
 		} else if !populateEagerFile(fe, fc, baseRef, root, v, diffs) {
 			continue
@@ -3326,17 +3333,9 @@ func RepoNameFor(mode, root string) string {
 	return name
 }
 
-// RepoName is SessionInfo.RepoName: the repository's name, empty for plan
-// sessions and outside a repository. crit also sends it with shared reviews.
-func (s *Session) RepoName() string {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return RepoNameFor(s.Mode, s.RepoRoot)
-}
-
-// ShareRepoName is the repo_name sent with a shared review: RepoName when
-// the session is in a repository, else empty. Outside a repository RepoName
-// is a local folder name, which is not sent.
+// ShareRepoName is the repo_name sent with a shared review: RepoNameFor the
+// session's mode and root when the session is in a repository, else empty.
+// Outside a repository the root is a local folder, whose name is not sent.
 func (s *Session) ShareRepoName() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

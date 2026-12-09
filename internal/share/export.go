@@ -13,8 +13,6 @@ type (
 	UpsertResult           = upsertResult
 )
 
-func LoadShareConfig() config.Config { return loadShareConfig() }
-
 func ResolveShareURL(flagValue string, cfg config.Config, fallback string) string {
 	return resolveShareURL(flagValue, cfg, fallback)
 }

@@ -429,7 +429,7 @@ func (s *Session) FollowRangeHead() (RangeHeadMove, error) {
 	s.mu.RLock()
 	f = s.Focus
 	s.mu.RUnlock()
-	mv.Carried = s.carryForwardRangeComments(f, vc, repoRoot, mv.Rewritten)
+	mv.Carried = s.carryForwardRangeComments(f, vc, repoRoot, mv.OldHead, mv.Rewritten)
 	if err := s.SyncWriteFiles(); err != nil {
 		return RangeHeadMove{}, fmt.Errorf("saving comments after moving range head: %w", err)
 	}
@@ -475,7 +475,10 @@ func (s *Session) WithHeadRefAtTip(f Focus) Focus {
 // named branch is that branch. Any git error counts as not rewritten, which
 // carries only what the ancestor rule allows.
 func branchRewritten(f Focus, head, branch string, vc vcs.VCS, repoRoot string) bool {
-	if isAncestor(vc, f.HeadSHA, head, repoRoot) || !isAncestor(vc, f.BaseSHA, head, repoRoot) {
+	if anc, err := isAncestor(vc, f.HeadSHA, head, repoRoot); err != nil || anc {
+		return false
+	}
+	if anc, err := isAncestor(vc, f.BaseSHA, head, repoRoot); err != nil || !anc {
 		return false
 	}
 	if f.HeadRef != "HEAD" {
@@ -489,16 +492,20 @@ func branchRewritten(f Focus, head, branch string, vc vcs.VCS, repoRoot string) 
 }
 
 // isAncestor reports whether commit a is an ancestor of (or the same as)
-// commit b. A git error reports true, the answer that changes nothing.
-func isAncestor(vc vcs.VCS, a, b, repoRoot string) bool {
+// commit b. Callers decide what a git error means: git merge-base exits 1
+// for commits with no common ancestor, so an error is not a "yes".
+func isAncestor(vc vcs.VCS, a, b, repoRoot string) (bool, error) {
 	mb, err := vc.MergeBaseOf(a, b, repoRoot)
-	return err != nil || strings.TrimSpace(mb) == a
+	if err != nil {
+		return false, err
+	}
+	return strings.TrimSpace(mb) == a, nil
 }
 
 // shortRangeLabel is the "base..head" label of a range focus, with 7-character
 // SHAs, as --range sets it.
 func shortRangeLabel(base, head string) string {
-	return fmt.Sprintf("%.7s..%.7s", base, head)
+	return vcs.ShortSHA(base) + ".." + vcs.ShortSHA(head)
 }
 
 // carryForwardRangeComments re-keys comments made at an older head of the
@@ -513,16 +520,19 @@ func shortRangeLabel(base, head string) string {
 // ranges (another base, or a head that is not an ancestor) keep their key.
 //
 // When rewritten is set, the branch was rebased or amended (#1253): its new
-// commits no longer descend from the old ones, so the ancestor check would
-// carry nothing. Every comment with f's base is carried then. The base does
-// not move, so old-side comments keep their lines.
+// commits no longer descend from the old ones, so the ancestor check against
+// f's head would carry nothing. The comments at oldHead, the head the review
+// moved from, and at heads oldHead descends from (earlier rounds) are carried
+// then. A same-base range at another head, such as a sibling branch opened
+// after switching branches, keeps its comments. The base does not move, so
+// old-side comments keep their lines.
 //
 // SetFocus does not call it: switching views in the stack picker keeps each
 // view's comments to itself, since a branch stacked on top also descends
 // from the older head. Only a caller that moves the review along the same
 // branch between rounds carries comments forward. Call it after SetFocus(f).
 // Returns how many comments were carried.
-func (s *Session) carryForwardRangeComments(f Focus, v vcs.VCS, repoRoot string, rewritten bool) int {
+func (s *Session) carryForwardRangeComments(f Focus, v vcs.VCS, repoRoot, oldHead string, rewritten bool) int {
 	if f.Kind != FocusRange || f.ChangeNumber > 0 || v == nil || f.BaseSHA == "" || f.HeadSHA == "" {
 		return 0
 	}
@@ -531,14 +541,19 @@ func (s *Session) carryForwardRangeComments(f Focus, v vcs.VCS, repoRoot string,
 	if len(cf.heads) == 0 {
 		return 0
 	}
-	// Without a rewrite, only heads the new head descends from: the same
-	// branch, moved forward.
+	// Without a rewrite, carry heads the new head descends from: the same
+	// branch, moved forward. After a rewrite, carry the old head and heads it
+	// descends from: the same branch before the rebase.
+	target := f.HeadSHA
+	if rewritten {
+		target = oldHead
+	}
 	for h := range cf.heads {
-		if rewritten {
-			continue // collectOlderRangeHeads marked every head
+		if h == target {
+			continue // already marked by collectOlderRangeHeads
 		}
-		mb, err := v.MergeBaseOf(h, f.HeadSHA, repoRoot)
-		cf.heads[h] = err == nil && strings.TrimSpace(mb) == h
+		anc, err := isAncestor(v, h, target, repoRoot)
+		cf.heads[h] = err == nil && anc
 	}
 	// Read the contents outside the lock: git I/O.
 	contents := s.readRangeContents(f, cf, need)
@@ -905,7 +920,7 @@ func (s *Session) buildFilesForFocus(f Focus, v vcs.VCS, repoRoot string) ([]*Fi
 		}
 		// Same eager/lazy split as NewGitSession: range focus is how --pr
 		// rebuilds the file list, so large doc PRs must not load every file.
-		if len(changes) > lazyFileThreshold && i >= lazyFileThreshold {
+		if isLazyIndex(len(changes), i) {
 			populateLazyFile(fe, fc, numstats, false)
 			out = append(out, fe)
 			continue
@@ -975,7 +990,7 @@ func (s *Session) buildFilesForWorkingTree(v vcs.VCS, repoRoot string) ([]*FileE
 			FileType: detectFileType(s.languages, fc.Path),
 			Comments: []Comment{},
 		}
-		if len(changes) > lazyFileThreshold && i >= lazyFileThreshold {
+		if isLazyIndex(len(changes), i) {
 			populateLazyFile(fe, fc, numstats, true)
 			out = append(out, fe)
 			continue

@@ -1115,7 +1115,7 @@ func moveRangeHead(s *Session, f Focus) error {
 	s.mu.RLock()
 	f = s.Focus
 	s.mu.RUnlock()
-	s.carryForwardRangeComments(f, s.VCS, s.RepoRoot, false)
+	s.carryForwardRangeComments(f, s.VCS, s.RepoRoot, "", false)
 	return nil
 }
 
@@ -1821,4 +1821,69 @@ func commentByID(s *Session, id string) (string, Comment, bool) {
 		}
 	}
 	return "", Comment{}, false
+}
+
+// TestFollowRangeHead_RewriteKeepsSiblingRange: after a rewrite only the old
+// head's comments (and its ancestors') are carried. A same-base range at a
+// sibling branch's head, opened earlier in the same session, keeps its
+// comments.
+func TestFollowRangeHead_RewriteKeepsSiblingRange(t *testing.T) {
+	dir := initTestRepo(t)
+	base := gitT(t, dir, "rev-parse", "HEAD")
+	gitT(t, dir, "checkout", "-q", "-b", "sib")
+	sibHead := commitAt(t, dir, "a.go", "one\ntwo\nthree\nsib\n", "sib")
+	gitT(t, dir, "checkout", "-q", "-b", "feat", "main")
+	oldHead := commitAt(t, dir, "a.go", "one\ntwo\nthree\n", "feat")
+
+	s := &Session{RepoRoot: dir, OutputDir: dir, VCS: &vcs.GitVCS{}, Branch: "feat"}
+	if err := s.SetFocus(Focus{Kind: FocusRange, BaseSHA: base, HeadSHA: sibHead, DiffScope: DiffScopeLayer}); err != nil {
+		t.Fatal(err)
+	}
+	sibC, ok := s.AddComment("a.go", 2, 2, "", "on sib", "", "r", "")
+	if !ok {
+		t.Fatal("AddComment sib failed")
+	}
+	if err := s.SetFocus(Focus{Kind: FocusRange, BaseSHA: base, HeadSHA: oldHead, HeadRef: "HEAD", DiffScope: DiffScopeLayer}); err != nil {
+		t.Fatal(err)
+	}
+	featC, ok := s.AddComment("a.go", 2, 2, "", "on feat", "", "r", "")
+	if !ok {
+		t.Fatal("AddComment feat failed")
+	}
+	flushWrites(s)
+	s.sessionStarted.Store(1)
+
+	gitT(t, dir, "commit", "-q", "--amend", "-m", "feat, reworded")
+	mv, err := s.FollowRangeHead()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !mv.Rewritten || mv.Carried != 1 {
+		t.Fatalf("FollowRangeHead = %+v; want rewritten, 1 carried", mv)
+	}
+	if _, got, ok := commentByID(s, featC.ID); !ok || got.FocusKey != fmt.Sprintf("range:%s..%s", base, mv.NewHead) {
+		t.Errorf("feat comment key = %q (found %v); want the new head's", got.FocusKey, ok)
+	}
+	wantSib := fmt.Sprintf("range:%s..%s", base, sibHead)
+	if _, got, ok := commentByID(s, sibC.ID); !ok || got.FocusKey != wantSib {
+		t.Errorf("sibling comment key = %q (found %v); want %q", got.FocusKey, ok, wantSib)
+	}
+}
+
+// TestBranchRewritten_GitError: a git error counts as not rewritten. The
+// range's base shares no history with the new head, so git merge-base fails.
+func TestBranchRewritten_GitError(t *testing.T) {
+	dir := initTestRepo(t)
+	gitT(t, dir, "checkout", "-q", "--orphan", "lone")
+	orphanBase := commitAt(t, dir, "z.go", "lone\n", "orphan")
+	gitT(t, dir, "checkout", "-q", "-f", "main")
+	gitT(t, dir, "checkout", "-q", "-b", "feat")
+	oldHead := commitAt(t, dir, "a.go", "one\n", "feat")
+	gitT(t, dir, "checkout", "-q", "-b", "other", "main")
+	newHead := commitAt(t, dir, "a.go", "two\n", "other")
+
+	f := Focus{Kind: FocusRange, BaseSHA: orphanBase, HeadSHA: oldHead, HeadRef: "other"}
+	if branchRewritten(f, newHead, "other", &vcs.GitVCS{}, dir) {
+		t.Error("branchRewritten = true on a git error; want false")
+	}
 }

@@ -35,11 +35,15 @@ func TestShareRepoName(t *testing.T) {
 	if got := outside.ShareRepoName(); got != "" {
 		t.Errorf("ShareRepoName outside a repository = %q, want empty", got)
 	}
-	if got := outside.RepoName(); got != "my-repo" {
-		t.Errorf("RepoName = %q, want the folder name for the page header", got)
+	if got := RepoNameFor(outside.Mode, outside.RepoRoot); got != "my-repo" {
+		t.Errorf("RepoNameFor = %q, want the folder name for the page header", got)
 	}
 	inRepo := &Session{Mode: "git", RepoRoot: root, VCS: &vcs.GitVCS{}}
 	if got := inRepo.ShareRepoName(); got != "my-repo" {
 		t.Errorf("ShareRepoName in a repository = %q, want my-repo", got)
+	}
+	plan := &Session{Mode: "plan", RepoRoot: root, VCS: &vcs.GitVCS{}}
+	if got := plan.ShareRepoName(); got != "" {
+		t.Errorf("ShareRepoName for a plan session = %q, want empty", got)
 	}
 }

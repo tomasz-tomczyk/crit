@@ -6,7 +6,7 @@ import (
 )
 
 func TestSessionsDir(t *testing.T) {
-	dir, err := SessionsDir()
+	dir, err := sessionsDir()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestFindSessionForCWDBranch_NoSessions(t *testing.T) {
 }
 
 func TestIsDaemonAlive_DeadPort(t *testing.T) {
-	if IsDaemonAlive(SessionEntry{Port: 1}) {
+	if isDaemonAlive(SessionEntry{Port: 1}) {
 		t.Error("port 1 should not be a live daemon")
 	}
 }
@@ -40,6 +40,6 @@ func TestCleanOrphanedSessions_NoPanic(t *testing.T) {
 }
 
 func TestTerminateProcess_NilSafe(t *testing.T) {
-	// terminateProcess with nil is undefined; skip. Just verify export exists via SessionsDir.
+	// terminateProcess with nil is undefined; skip. Just verify the package builds.
 	_ = os.Getenv
 }

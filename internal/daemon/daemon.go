@@ -404,8 +404,8 @@ func WriteSessionFile(key string, entry SessionEntry) error {
 	return config.AtomicWriteFile(path, data, 0600)
 }
 
-// ReadSessionFile reads key's session entry from the first state root that
-// has one (see allSessionsDirs).
+// ReadSessionFile reads key's session entry from any state root (see
+// allSessionsDirs), preferring one whose daemon is alive; see findSessionFile.
 func ReadSessionFile(key string) (SessionEntry, error) {
 	_, entry, err := findSessionFile(key)
 	return entry, err
@@ -1322,29 +1322,6 @@ func cleanOrphanedSessions() {
 	if err != nil {
 		return
 	}
-	entries, err := os.ReadDir(sessDir)
-	if err != nil {
-		return
-	}
 	cleanExpiredDaemonFailures(sessDir)
-	for _, de := range entries {
-		if !strings.HasSuffix(de.Name(), ".json") {
-			continue
-		}
-		path := filepath.Join(sessDir, de.Name())
-		data, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		var entry SessionEntry
-		if json.Unmarshal(data, &entry) != nil {
-			continue
-		}
-		if !isDaemonAlive(entry) {
-			os.Remove(path)
-			key := strings.TrimSuffix(de.Name(), ".json")
-			os.Remove(filepath.Join(sessDir, key+".log"))
-			removeLockIfFree(filepath.Join(sessDir, key+".lock"))
-		}
-	}
+	_, _ = scanSessionsIn(sessDir, true, nil)
 }

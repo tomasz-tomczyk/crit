@@ -94,11 +94,15 @@ test('range/PR focus applies lazyFileThreshold via populateLazyFile', () => {
     path.join(__dirname, '..', '..', 'internal', 'session', 'session_focus.go'),
     'utf8',
   );
-  assert.match(focusSrc, /len\(changes\) > lazyFileThreshold && i >= lazyFileThreshold/);
+  // isLazyIndex holds the threshold rule for every file-list builder.
+  assert.match(
+    sessionSrc,
+    /func isLazyIndex\(n, i int\) bool \{\s*return n > lazyFileThreshold && i >= lazyFileThreshold/s,
+  );
   // Range path must populate lazy stats the same way as working-tree.
   assert.match(
     focusSrc,
-    /if len\(changes\) > lazyFileThreshold && i >= lazyFileThreshold \{\s*populateLazyFile\(fe, fc, numstats, false\)/s,
+    /if isLazyIndex\(len\(changes\), i\) \{\s*populateLazyFile\(fe, fc, numstats, false\)/s,
   );
 });
 
