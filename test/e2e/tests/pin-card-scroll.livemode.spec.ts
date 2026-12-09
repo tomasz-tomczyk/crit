@@ -146,6 +146,54 @@ test.describe('live-mode panel pin-card activation', () => {
     await expect(target).not.toHaveClass(/crit-live-pending-highlight/);
   });
 
+  test('clicking another pin card moves the highlight to its target', async ({ page, request }) => {
+    const first = await seedLivePin(request, 'First card pin', {
+      pathname: '/', css_selector: '#primary-btn', tag_chain: ['BUTTON'],
+      accessible_name: 'Primary', role: 'button', outer_html: '<button id="primary-btn">Primary</button>',
+    });
+    const second = await seedLivePin(request, 'Second card pin', {
+      pathname: '/', css_selector: '#secondary-btn', tag_chain: ['BUTTON'],
+      accessible_name: 'Secondary', role: 'button', outer_html: '<button id="secondary-btn">Secondary</button>',
+    });
+    await waitForAgentReady(page);
+
+    await page.locator(`.comment-card[data-id="${first.id}"]`).click();
+    await expect(getIframe(page).locator('#primary-btn')).toHaveClass(/crit-live-pending-highlight/);
+    await page.locator(`.comment-card[data-id="${second.id}"]`).click();
+    await expect(getIframe(page).locator('#secondary-btn')).toHaveClass(/crit-live-pending-highlight/);
+    await expect(getIframe(page).locator('.crit-live-pending-highlight')).toHaveCount(1);
+  });
+
+  test('clicking another pin card cancels the wait for a late target', async ({ page, request }) => {
+    const late = await seedLivePin(request, 'Stale late pin', {
+      pathname: '/', css_selector: '#stale-target', tag_chain: ['BUTTON'],
+      accessible_name: 'Stale', role: 'button', outer_html: '<button id="stale-target">Stale</button>',
+    });
+    const other = await seedLivePin(request, 'Present pin', {
+      pathname: '/', css_selector: '#secondary-btn', tag_chain: ['BUTTON'],
+      accessible_name: 'Secondary', role: 'button', outer_html: '<button id="secondary-btn">Secondary</button>',
+    });
+    await waitForAgentReady(page);
+
+    await page.locator(`.comment-card[data-id="${late.id}"]`).click();
+    await page.locator(`.comment-card[data-id="${other.id}"]`).click();
+    await expect(getIframe(page).locator('#secondary-btn')).toHaveClass(/crit-live-pending-highlight/);
+    // The first card's target renders now; its wait was cancelled, so the
+    // highlight stays on the second card's target.
+    await getIframe(page).locator('body').evaluate((body) => {
+      const el = document.createElement('button');
+      el.id = 'stale-target';
+      el.textContent = 'Stale';
+      body.appendChild(el);
+    });
+    const stale = getIframe(page).locator('#stale-target');
+    await expect(stale).toBeAttached();
+    // A negative check: give the agent several of its 200ms retries.
+    await page.waitForTimeout(1_000);
+    await expect(stale).not.toHaveClass(/crit-live-pending-highlight/);
+    await expect(getIframe(page).locator('#secondary-btn')).toHaveClass(/crit-live-pending-highlight/);
+  });
+
   test('clicking a pin card on another route waits for load, then highlights its target', async ({ page, request }) => {
     const pin = await seedLivePin(request, 'Dashboard bottom action pin', {
       pathname: '/dashboard',
