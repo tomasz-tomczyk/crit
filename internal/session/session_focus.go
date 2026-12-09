@@ -378,48 +378,62 @@ func (s *Session) SetFocus(f Focus) error {
 	return nil
 }
 
+// RangeHeadMove is what FollowRangeHead did. NewHead is empty when the focus
+// did not move.
+type RangeHeadMove struct {
+	OldHead, NewHead string
+	// Rewritten is set when the old head is not an ancestor of the new one:
+	// the branch was rebased or amended rather than extended.
+	Rewritten bool
+	// Carried counts the comments moved onto the new head, review-level
+	// comments included.
+	Carried int
+}
+
 // FollowRangeHead moves a range focus whose head was given as a ref (HEAD,
 // a branch) to the commit that ref points at now. The daemon calls it when
 // the agent starts a new round: without it, a review started with
 // `--range base..HEAD` keeps showing the commit HEAD was at when the daemon
 // started, round after round. The comments made at the old head are
-// carried forward. The result is saved before returning, because the round
-// that follows clears the in-memory comments and reloads them from disk.
-// It reports the old and new head when the focus moved.
-func (s *Session) FollowRangeHead() (oldHead, newHead string, err error) {
+// carried forward, also when the branch was rebased (#1253). The result is
+// saved before returning, because the round that follows clears the
+// in-memory comments and reloads them from disk.
+func (s *Session) FollowRangeHead() (RangeHeadMove, error) {
 	s.mu.RLock()
 	f := s.Focus
 	vc := s.VCS
 	repoRoot := s.RepoRoot
 	remoteFiles := s.RemoteFiles
+	branch := s.Branch
 	s.mu.RUnlock()
 	if f.Kind != FocusRange || f.ChangeNumber > 0 || f.HeadRef == "" || remoteFiles || vc == nil {
-		return "", "", nil
+		return RangeHeadMove{}, nil
 	}
 	head, err := vcs.ResolveCommitOID(vc, f.HeadRef, repoRoot)
 	if err != nil {
-		return "", "", fmt.Errorf("resolving range head %q: %w", f.HeadRef, err)
+		return RangeHeadMove{}, fmt.Errorf("resolving range head %q: %w", f.HeadRef, err)
 	}
 	if head == f.HeadSHA {
-		return "", "", nil
+		return RangeHeadMove{}, nil
 	}
-	oldHead = f.HeadSHA
+	mv := RangeHeadMove{OldHead: f.HeadSHA, NewHead: head}
+	mv.Rewritten = branchRewritten(f, head, branch, vc, repoRoot)
 	f.HeadSHA = head
 	// Keep a label the picker set (a branch name); refresh a "base..head" one.
-	if f.Label == "" || f.Label == shortRangeLabel(f.BaseSHA, oldHead) {
+	if f.Label == "" || f.Label == shortRangeLabel(f.BaseSHA, mv.OldHead) {
 		f.Label = shortRangeLabel(f.BaseSHA, head)
 	}
 	if err := s.SetFocus(f); err != nil {
-		return "", "", err
+		return RangeHeadMove{}, err
 	}
 	s.mu.RLock()
 	f = s.Focus
 	s.mu.RUnlock()
-	s.carryForwardRangeComments(f, vc, repoRoot)
+	mv.Carried = s.carryForwardRangeComments(f, vc, repoRoot, mv.Rewritten)
 	if err := s.SyncWriteFiles(); err != nil {
-		return "", "", fmt.Errorf("saving comments after moving range head: %w", err)
+		return RangeHeadMove{}, fmt.Errorf("saving comments after moving range head: %w", err)
 	}
-	return oldHead, head, nil
+	return mv, nil
 }
 
 // WithHeadRefAtTip marks a range picked in the UI as following HEAD when it
@@ -453,6 +467,34 @@ func (s *Session) WithHeadRefAtTip(f Focus) Focus {
 	return f
 }
 
+// branchRewritten reports whether a range head that moved to head was
+// rewritten (rebased, amended) rather than moved forward: the old head is not
+// an ancestor of the new one, but the range's base still is. A range that
+// follows HEAD must also still be on the review's branch, so checking out
+// another branch from the same base doesn't count. A range that follows a
+// named branch is that branch. Any git error counts as not rewritten, which
+// carries only what the ancestor rule allows.
+func branchRewritten(f Focus, head, branch string, vc vcs.VCS, repoRoot string) bool {
+	if isAncestor(vc, f.HeadSHA, head, repoRoot) || !isAncestor(vc, f.BaseSHA, head, repoRoot) {
+		return false
+	}
+	if f.HeadRef != "HEAD" {
+		return true
+	}
+	if branch == "" {
+		return false
+	}
+	tip, err := vcs.ResolveCommitOID(vc, branch, repoRoot)
+	return err == nil && tip == head
+}
+
+// isAncestor reports whether commit a is an ancestor of (or the same as)
+// commit b. A git error reports true, the answer that changes nothing.
+func isAncestor(vc vcs.VCS, a, b, repoRoot string) bool {
+	mb, err := vc.MergeBaseOf(a, b, repoRoot)
+	return err != nil || strings.TrimSpace(mb) == a
+}
+
 // shortRangeLabel is the "base..head" label of a range focus, with 7-character
 // SHAs, as --range sets it.
 func shortRangeLabel(base, head string) string {
@@ -470,27 +512,37 @@ func shortRangeLabel(base, head string) string {
 // does, and marked Drifted when their anchor is gone. Comments of other
 // ranges (another base, or a head that is not an ancestor) keep their key.
 //
+// When rewritten is set, the branch was rebased or amended (#1253): its new
+// commits no longer descend from the old ones, so the ancestor check would
+// carry nothing. Every comment with f's base is carried then. The base does
+// not move, so old-side comments keep their lines.
+//
 // SetFocus does not call it: switching views in the stack picker keeps each
 // view's comments to itself, since a branch stacked on top also descends
 // from the older head. Only a caller that moves the review along the same
 // branch between rounds carries comments forward. Call it after SetFocus(f).
-func (s *Session) carryForwardRangeComments(f Focus, v vcs.VCS, repoRoot string) {
+// Returns how many comments were carried.
+func (s *Session) carryForwardRangeComments(f Focus, v vcs.VCS, repoRoot string, rewritten bool) int {
 	if f.Kind != FocusRange || f.ChangeNumber > 0 || v == nil || f.BaseSHA == "" || f.HeadSHA == "" {
-		return
+		return 0
 	}
 	cf := rangeCarryForward{prefix: "range:" + f.BaseSHA + "..", newKey: focusKeyFor(f)}
 	need := s.collectOlderRangeHeads(&cf)
 	if len(cf.heads) == 0 {
-		return
+		return 0
 	}
-	// Only heads the new head descends from: the same branch, moved forward.
+	// Without a rewrite, only heads the new head descends from: the same
+	// branch, moved forward.
 	for h := range cf.heads {
+		if rewritten {
+			continue // collectOlderRangeHeads marked every head
+		}
 		mb, err := v.MergeBaseOf(h, f.HeadSHA, repoRoot)
 		cf.heads[h] = err == nil && strings.TrimSpace(mb) == h
 	}
 	// Read the contents outside the lock: git I/O.
 	contents := s.readRangeContents(f, cf, need)
-	s.applyRangeCarryForward(cf, f.HeadSHA, contents)
+	return s.applyRangeCarryForward(cf, f.HeadSHA, contents)
 }
 
 // readRangeContents reads each file with carried comments at its older heads
@@ -581,11 +633,12 @@ func (s *Session) collectOlderRangeHeads(cf *rangeCarryForward) map[string]range
 	return need
 }
 
-// applyRangeCarryForward moves the comments of the older heads the new head
-// descends from onto newHead.
-func (s *Session) applyRangeCarryForward(cf rangeCarryForward, newHead string, contents map[string]map[string]rangeContents) {
+// applyRangeCarryForward moves the comments of the older heads marked in
+// cf.heads onto newHead, and returns how many moved.
+func (s *Session) applyRangeCarryForward(cf rangeCarryForward, newHead string, contents map[string]map[string]rangeContents) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	n := 0
 	for _, fe := range s.Files {
 		for h, r := range contents[fe.Path] {
 			key := cf.prefix + h
@@ -600,6 +653,7 @@ func (s *Session) applyRangeCarryForward(cf rangeCarryForward, newHead string, c
 			if r.ok {
 				group, _ = remapCommentsToContent(group, r.oldContent, r.newContent)
 			}
+			n += len(idx)
 			for j, i := range idx {
 				c := group[j]
 				if !r.ok && c.Scope != "file" && c.Side != "old" && c.StartLine > 0 {
@@ -609,16 +663,32 @@ func (s *Session) applyRangeCarryForward(cf rangeCarryForward, newHead string, c
 				c.FocusKey, c.HeadSHA = cf.newKey, newHead
 				fe.Comments[i] = c
 			}
+			s.dropOldPathCopiesLocked(fe, group)
 		}
 	}
 	for i, c := range s.reviewComments {
 		if h := cf.olderHead(c.FocusKey); h != "" && cf.heads[h] {
 			s.reviewComments[i].FocusKey, s.reviewComments[i].HeadSHA = cf.newKey, newHead
+			n++
 		}
 	}
 	// Schedule the save before releasing the lock: once pendingWrite is set,
 	// the external-change merge won't load the old keys back from disk.
 	s.scheduleWrite()
+	return n
+}
+
+// dropOldPathCopiesLocked keeps the review file from saving comments of a
+// renamed file twice. Comments load onto a renamed file through its old path,
+// and the review file still holds them there with their old key; recording
+// them as deleted at the old path drops that copy. Caller holds s.mu.
+func (s *Session) dropOldPathCopiesLocked(fe *FileEntry, carried []Comment) {
+	if fe.OldPath == "" || fe.OldPath == fe.Path {
+		return
+	}
+	for _, c := range carried {
+		s.trackDeletedComment(fe.OldPath, c.ID)
+	}
 }
 
 // validateFocusSHAs runs ensureSHAFetched for each SHA needed by the focus.

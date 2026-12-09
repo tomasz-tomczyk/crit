@@ -287,3 +287,23 @@ func TestPickedTipFollowsHead(t *testing.T) {
 		})
 	}
 }
+
+func TestRangeHeadMovedMessage(t *testing.T) {
+	old, head := "aaaaaaa1111", "bbbbbbb2222"
+	tests := []struct {
+		name string
+		mv   session.RangeHeadMove
+		want string
+	}{
+		{"moved, nothing carried", session.RangeHeadMove{OldHead: old, NewHead: head}, "Range head moved: aaaaaaa -> bbbbbbb"},
+		{"commits on top", session.RangeHeadMove{OldHead: old, NewHead: head, Carried: 2}, "Range head moved: aaaaaaa -> bbbbbbb, 2 comment(s) carried forward"},
+		{"rebased", session.RangeHeadMove{OldHead: old, NewHead: head, Rewritten: true, Carried: 9}, "Range head moved: aaaaaaa -> bbbbbbb (branch rewritten), 9 comment(s) carried forward"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := rangeHeadMovedMessage(tt.mv); got != tt.want {
+				t.Errorf("rangeHeadMovedMessage = %q; want %q", got, tt.want)
+			}
+		})
+	}
+}

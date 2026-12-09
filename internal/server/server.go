@@ -2570,6 +2570,19 @@ func (s *Server) handleRoundComplete(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]string{"status": "ok"})
 }
 
+// rangeHeadMovedMessage is the daemon log line for a range head that moved
+// between rounds.
+func rangeHeadMovedMessage(mv session.RangeHeadMove) string {
+	msg := fmt.Sprintf("Range head moved: %.7s -> %.7s", mv.OldHead, mv.NewHead)
+	if mv.Rewritten {
+		msg += " (branch rewritten)"
+	}
+	if mv.Carried > 0 {
+		msg += fmt.Sprintf(", %d comment(s) carried forward", mv.Carried)
+	}
+	return msg
+}
+
 // handleFocus accepts POST /api/focus to switch the session's focus.
 // Body is a JSON Focus payload. Rejects full-stack scope without DefaultSHA
 // with HTTP 400. SetFocus emits SSE focus-changed on success.
@@ -2824,10 +2837,10 @@ func (s *Server) handleReviewCycle(w http.ResponseWriter, r *http.Request) {
 	if !sess.IsAwaitingFirstReview() {
 		// A --range review whose head is HEAD (or a branch) shows the commit
 		// the agent is at now, not the one it was at when the daemon started.
-		if oldHead, newHead, err := sess.FollowRangeHead(); err != nil {
+		if mv, err := sess.FollowRangeHead(); err != nil {
 			fmt.Fprintf(os.Stderr, "Warning: range head not updated: %v\n", err)
-		} else if newHead != "" {
-			fmt.Fprintf(os.Stderr, "Range head moved: %.7s -> %.7s\n", oldHead, newHead)
+		} else if mv.NewHead != "" {
+			fmt.Fprintln(os.Stderr, rangeHeadMovedMessage(mv))
 		}
 		// Agent finished changes — signal round-complete so browser refreshes
 		sess.SignalRoundComplete()
