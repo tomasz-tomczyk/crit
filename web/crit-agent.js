@@ -72,9 +72,15 @@
     // from the app origin for postMessage trust, but credential-less CSS
     // fetches to that origin 302 behind SSO. Local live mode needs the
     // fallback — the iframe document is the user app, CSS is on the API port.
+    // Single-page apps often answer unknown paths with their HTML shell
+    // (200 text/html), so only a CSS response counts; anything else falls
+    // back to the API origin.
     function loadMarkerCss(url) {
       return fetch(url, { credentials: 'omit' })
-        .then(function (res) { return res.ok ? res.text() : Promise.reject(); });
+        .then(function (res) {
+          var type = (res.headers && res.headers.get('content-type')) || '';
+          return res.ok && /\btext\/css\b/i.test(type) ? res.text() : Promise.reject();
+        });
     }
     function injectMarkerCss(css) {
       if (!css) return;
@@ -98,9 +104,12 @@
     if (!state.overlay || !markersAPI) return;
     var markers = [];
     state.overlay.markersById.forEach(function (m) {
-      if (m.status === 'resolved' || m.status === 'drifted-recoverable') {
-        markers.push({ target: m.element || null, el: m.el });
-      }
+      var placed = m.status === 'resolved' || m.status === 'drifted-recoverable';
+      // A pin whose element is not on the page has no position; hide its
+      // marker rather than stacking it at the page origin. The chrome lists
+      // drifted pins in its tray.
+      if (m.el) m.el.hidden = !placed;
+      if (placed) markers.push({ target: m.element || null, el: m.el });
     });
     markersAPI.applyRects(markers, window);
   }
@@ -121,12 +130,42 @@
     repositionResolvedPins();
   }
 
+  // Apps that render after load (data fetched once the route mounts) add
+  // their elements in many small mutation batches, none over the full
+  // re-resolve budget. Re-check pins that are not on the page yet after
+  // drains, and run the full resolve (which reports to the chrome) only when
+  // one of them now resolves. A deleted target stays drifted for good, and
+  // some apps change the DOM every frame, so the check runs at most once per
+  // DRIFT_CHECK_MS, with a trailing run so the last change is not missed.
+  var DRIFT_CHECK_MS = 250;
+  function scheduleDriftCheck() {
+    if (state._driftCheckTimer) return;
+    var wait = Math.max(0, (state._lastDriftCheck || 0) + DRIFT_CHECK_MS - Date.now());
+    state._driftCheckTimer = setTimeout(function () {
+      state._driftCheckTimer = null;
+      state._lastDriftCheck = Date.now();
+      if (driftedPinsNowResolve()) resolveAllPins();
+    }, wait);
+  }
+  function driftedPinsNowResolve() {
+    if (!state.overlay || !utils || !utils.resolvePin) return false;
+    var pathname = window.location.pathname;
+    var found = false;
+    state.overlay.markersById.forEach(function (m) {
+      if (found || m.status !== 'drifted' || !m.anchor) return;
+      if (m.anchor.pathname && m.anchor.pathname !== pathname) return;
+      if (utils.resolvePin(m.anchor, document).status !== 'drifted') found = true;
+    });
+    return found;
+  }
+
   function startMutationLoop() {
     if (!batcherAPI || !batcherAPI.MutationBatcher) return;
     var batcher = new batcherAPI.MutationBatcher({
       onDrain: function (count, fullReresolve) {
-        if (fullReresolve) resolveAllPins();
-        else repositionResolvedPins();
+        if (fullReresolve) { resolveAllPins(); return; }
+        repositionResolvedPins();
+        scheduleDriftCheck();
       },
     });
     state.batcher = batcher;
@@ -264,43 +303,91 @@
   // is open so the user can see what they're commenting on. Auto-clears on
   // route change (the element is gone) and on explicit CLEAR_HIGHLIGHT
   // (Save/Cancel/Esc/dismiss).
+  //
+  // Navigation highlights (scroll=true: a comment card or #pin= deep-link)
+  // stay until the reviewer clicks in the page, presses Esc, or opens another
+  // comment, so they can see which element the comment is about. Apps that
+  // render after load (data fetched once the route mounts) may not have the
+  // element yet, so navigation highlights wait for it for a few seconds.
+  var HIGHLIGHT_WAIT_MS = 10000;
+  var HIGHLIGHT_RETRY_MS = 200;
   function onKeepHighlight(selector, scroll) {
     onClearHighlight(); // ensure only one element highlighted at a time
     if (!selector) return;
-    try {
-      var el = document.querySelector(selector);
-      if (!el) return;
-      el.classList.add('crit-live-pending-highlight');
-      state._pendingHighlightEl = el;
-      // When chrome navigates to a comment (clicking its card / a deep-link)
-      // it asks us to scroll the anchored element into view. The compose
-      // path leaves scroll falsy — that element was just clicked and is
-      // already on screen, so re-centring it would be jarring.
-      // Navigation scroll uses container-aware scrolling + a visibility gate
-      // so we don't disturb scroll-hijacking pages (see PR #590).
-      if (scroll && scrollUtils) {
-        try {
-          scrollUtils.scrollIntoNearestContainer(el, {
-            win: window,
-            doc: document,
-            unsafeDocumentScroll: state.unsafeDocumentScroll,
-          });
-        } catch (_) { /* noop */ }
-      }
-      // Suppress the dashed hover overlay while the user is composing —
-      // chasing the cursor at this point is just visual noise. Overlay
-      // resumes on CLEAR_HIGHLIGHT (Save / Cancel / Esc / dismiss).
-      state.suppressHover = true;
-      hideOverlay();
-    } catch (_) { /* invalid selector */ }
+    var el;
+    try { el = document.querySelector(selector); } catch (_) { return; /* invalid selector */ }
+    if (el) { applyHighlight(el, scroll); return; }
+    // The compose path highlights an element that was just clicked; only
+    // navigation waits for a target that has not rendered yet.
+    if (!scroll) return;
+    var deadline = Date.now() + HIGHLIGHT_WAIT_MS;
+    (function retry() {
+      state._highlightRetryTimer = setTimeout(function () {
+        state._highlightRetryTimer = null;
+        var found;
+        try { found = document.querySelector(selector); } catch (_) { return; }
+        if (found) { applyHighlight(found, scroll); return; }
+        if (Date.now() < deadline) retry();
+      }, HIGHLIGHT_RETRY_MS);
+    })();
+  }
+  function applyHighlight(el, scroll) {
+    el.classList.add('crit-live-pending-highlight');
+    state._pendingHighlightEl = el;
+    state._navigationHighlight = !!scroll;
+    // When chrome navigates to a comment (clicking its card / a deep-link)
+    // it asks us to scroll the anchored element into view. The compose
+    // path leaves scroll falsy — that element was just clicked and is
+    // already on screen, so re-centring it would be jarring.
+    // Navigation scroll uses container-aware scrolling + a visibility gate
+    // so we don't disturb scroll-hijacking pages (see PR #590).
+    if (scroll && scrollUtils) {
+      try {
+        scrollUtils.scrollIntoNearestContainer(el, {
+          win: window,
+          doc: document,
+          unsafeDocumentScroll: state.unsafeDocumentScroll,
+        });
+      } catch (_) { /* noop */ }
+    }
+    if (scroll) return;
+    // Suppress the dashed hover overlay while the user is composing —
+    // chasing the cursor at this point is just visual noise. Overlay
+    // resumes on CLEAR_HIGHLIGHT (Save / Cancel / Esc / dismiss).
+    state.suppressHover = true;
+    hideOverlay();
   }
   function onClearHighlight() {
+    if (state._highlightRetryTimer) {
+      clearTimeout(state._highlightRetryTimer);
+      state._highlightRetryTimer = null;
+    }
     var el = state._pendingHighlightEl;
     state.suppressHover = false;
+    state._navigationHighlight = false;
     if (!el) return;
     try { el.classList.remove('crit-live-pending-highlight'); } catch (_) {}
     state._pendingHighlightEl = null;
   }
+  // A click in the page or Esc ends a navigation highlight. Composer
+  // highlights are owned by the chrome (Save / Cancel / Esc / dismiss).
+  function clearNavigationHighlight() {
+    if (state._navigationHighlight || state._highlightRetryTimer) onClearHighlight();
+  }
+  // Scrolling or typing while the wait runs means the reviewer moved on, so a
+  // target that renders later must not pull the page back to it.
+  function cancelHighlightWait() {
+    if (!state._highlightRetryTimer) return;
+    clearTimeout(state._highlightRetryTimer);
+    state._highlightRetryTimer = null;
+  }
+  document.addEventListener('pointerdown', clearNavigationHighlight, true);
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape') clearNavigationHighlight();
+    else cancelHighlightWait();
+  }, true);
+  document.addEventListener('wheel', cancelHighlightWait, { capture: true, passive: true });
+  document.addEventListener('touchmove', cancelHighlightWait, { capture: true, passive: true });
 
   // Phase E: flash a marker for 1500ms when chrome activates a deep-link.
   function onFlashMarker(pinId) {

@@ -14,6 +14,10 @@
   user-select: none;
   cursor: pointer;
 }
+.crit-live-marker[hidden] {
+  display: none !important;
+}
+
 .crit-live-marker:focus-visible {
   outline: 2px solid var(--crit-live-marker-focus-ring, #fbbf24);
   outline-offset: 2px;
@@ -42,8 +46,9 @@ html.crit-live-reanchor-active {
    feels like writing an inline comment in code review. */
 .crit-live-pending-highlight {
   background: var(--crit-brand-subtle, rgba(37, 99, 235, 0.12)) !important;
-  outline: 1px solid var(--crit-brand, #2563eb) !important;
-  outline-offset: 1px !important;
+  outline: 2px solid var(--crit-brand, #2563eb) !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 6px var(--crit-brand-subtle, rgba(37, 99, 235, 0.18)) !important;
   border-radius: 2px;
-  transition: background 120ms ease, outline-color 120ms ease;
+  transition: background 120ms ease, outline-color 120ms ease, box-shadow 120ms ease;
 }
