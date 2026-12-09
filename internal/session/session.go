@@ -1409,7 +1409,9 @@ func (s *Session) AddComment(filePath string, startLine, endLine int, side, body
 	return c, err == nil
 }
 
-// AddCommentWithFileHash adds a line comment if its optional file hash still matches.
+// AddCommentWithFileHash adds a line comment if its optional file hash still
+// matches. Old-side comments point at the base version, which a working-tree
+// edit does not change, so they skip the check.
 func (s *Session) AddCommentWithFileHash(filePath string, startLine, endLine int, side, body, quote, author, userID, expectedHash string) (Comment, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1417,7 +1419,7 @@ func (s *Session) AddCommentWithFileHash(filePath string, startLine, endLine int
 	if f == nil {
 		return Comment{}, os.ErrNotExist
 	}
-	if expectedHash != "" && f.FileHash != expectedHash {
+	if expectedHash != "" && side != "old" && f.FileHash != expectedHash {
 		return Comment{}, ErrCommentFileChanged
 	}
 

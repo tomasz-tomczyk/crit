@@ -5119,6 +5119,16 @@
     const fk = formKey(newForm);
     const existing = activeForms.find(function(f) { return f.formKey === fk; });
     if (existing) {
+      // Selecting the same lines again after the file changed targets the
+      // lines as shown now, so the open form takes the current snapshot.
+      // Without this, a form (or restored draft) on a stale snapshot is
+      // rejected on every submit.
+      const current = commentFileHash(newForm.filePath, newForm.side);
+      if (!existing.editingId && existing.fileHash && current && existing.fileHash !== current) {
+        existing.fileHash = current;
+        const ta = formTextarea(existing.formKey);
+        if (ta && ta.value.trim()) saveDraft(ta.value, existing);
+      }
       activeFilePath = newForm.filePath;
       selectionStart = newForm.startLine;
       selectionEnd = newForm.endLine;
@@ -5791,7 +5801,7 @@
         });
         if (res.status === 409 && formObj.fileHash) {
           if (file.fileHash === formObj.fileHash) showFilesChangedToast();
-          window.crit.shared.showToast('The file changed. Copy your draft, reload if needed, and select the lines again.', { kind: 'error' });
+          window.crit.shared.showToast('This file changed after you selected these lines. Reload the file if needed, then select the lines again. Your text is kept.', { kind: 'error' });
           return null;
         }
         if (!res.ok) throw new Error('Server returned ' + res.status);

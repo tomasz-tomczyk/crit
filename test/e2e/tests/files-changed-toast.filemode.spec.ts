@@ -63,7 +63,7 @@ test.describe('Files changed mid-round — File Mode', () => {
       expect((await rejected).status()).toBe(409);
       await expect(staleForm.locator('textarea')).toHaveValue(draft);
       await expect(item.locator('.comment-card')).toHaveCount(0);
-      await expect(page.getByRole('alert').filter({ hasText: 'The file changed.' })).toBeVisible();
+      await expect(page.getByRole('alert').filter({ hasText: 'This file changed after you selected these lines.' })).toBeVisible();
 
       await page.locator(TOAST).getByRole('button', { name: 'Reload' }).click();
       await expect(item.getByText('// New first line')).toBeAttached();
@@ -78,15 +78,17 @@ test.describe('Files changed mid-round — File Mode', () => {
       const restoredStale = page.waitForResponse(isCommentPost);
       await staleForm.getByRole('button', { name: 'Comment', exact: true }).click();
       expect((await restoredStale).status()).toBe(409);
-      await staleForm.getByRole('button', { name: 'Cancel', exact: true }).click();
 
-      const freshForm = await openLineComment(page, item, 6);
-      await freshForm.locator('textarea').fill(draft);
+      // Selecting the same line again targets it as shown now: the open form
+      // keeps its text and takes the current snapshot.
+      const reselected = await openLineComment(page, item, 5);
+      await expect(reselected.locator('textarea')).toHaveValue(draft);
       const accepted = page.waitForResponse(isCommentPost);
-      await freshForm.getByRole('button', { name: 'Comment', exact: true }).click();
+      await reselected.getByRole('button', { name: 'Comment', exact: true }).click();
       const response = await accepted;
       expect(response.status()).toBe(201);
-      expect(await response.json()).toMatchObject({ start_line: 6, end_line: 6, anchor: '  if (!userId || !message) {', body: draft });
+      expect(await response.json()).toMatchObject({ start_line: 5, end_line: 5, body: draft });
+      await expect(item.locator('.comment-card')).toHaveCount(1);
     } finally {
       write('handler.js', originals['handler.js']);
       await waitForServerCopy(request, 'handler.js');
