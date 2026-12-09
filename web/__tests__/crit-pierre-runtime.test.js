@@ -122,18 +122,23 @@ test('vendored Pierre worker startup errors do not leave an unhandled rejection'
       (async () => {
         await import(pathToFileURL(process.argv[2]));
         let failures = 0;
-        let terminations = 0;
+        // Pierre may retry a failed worker before it gives up, so count each
+        // worker it creates and how often each one is terminated.
+        const terminations = [];
         let finish;
         const failed = new Promise(resolve => { finish = resolve; });
         const controller = createWorkerController({
           create: () => window.PierreDiffs.getOrCreateWorkerPoolSingleton({
             poolOptions: {
               poolSize: 1,
-              workerFactory: () => ({
-                addEventListener(type, listener) { if (type === 'error') this.error = listener; },
-                postMessage() { setImmediate(() => this.error(new Event('error'))); },
-                terminate() { terminations++; },
-              }),
+              workerFactory: () => {
+                const id = terminations.push(0) - 1;
+                return {
+                  addEventListener(type, listener) { if (type === 'error') this.error = listener; },
+                  postMessage() { setImmediate(() => this.error(new Event('error'))); },
+                  terminate() { terminations[id]++; },
+                };
+              },
             },
             highlighterOptions: { theme: 'github-light', preferredHighlighter: 'shiki-js' },
           }),
@@ -146,7 +151,8 @@ test('vendored Pierre worker startup errors do not leave an unhandled rejection'
         await new Promise(setImmediate);
         assert.deepEqual(unhandled, []);
         assert.equal(failures, 1);
-        assert.equal(terminations, 1);
+        assert.ok(terminations.length >= 1);
+        assert.deepEqual(terminations, terminations.map(() => 1), 'each worker is terminated exactly once');
         assert.equal(controller.get(), undefined);
       })().catch(error => { process.stderr.write(error.stack); process.exitCode = 1; });
     `, path.join(__dirname, '..', 'crit-pierre-runtime.js'), path.join(directory, 'pierre-diffs.js')], { timeout: 10000 });
