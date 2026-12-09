@@ -1115,7 +1115,7 @@ func moveRangeHead(s *Session, f Focus) error {
 	s.mu.RLock()
 	f = s.Focus
 	s.mu.RUnlock()
-	s.carryForwardRangeComments(f, s.VCS, s.RepoRoot)
+	s.carryForwardRangeComments(f, s.VCS, s.RepoRoot, false)
 	return nil
 }
 
@@ -1378,8 +1378,8 @@ func TestFollowRangeHead_RefGone(t *testing.T) {
 	gitT(t, dir, "checkout", "-q", "main")
 	gitT(t, dir, "branch", "-q", "-D", "feat")
 
-	if _, newHead, err := s.FollowRangeHead(); err == nil || newHead != "" {
-		t.Fatalf("FollowRangeHead = %q, %v; want an error and no move", newHead, err)
+	if mv, err := s.FollowRangeHead(); err == nil || mv.NewHead != "" {
+		t.Fatalf("FollowRangeHead = %q, %v; want an error and no move", mv.NewHead, err)
 	}
 	s.mu.RLock()
 	got := s.Focus.HeadSHA
@@ -1427,12 +1427,15 @@ func TestFollowRangeHead(t *testing.T) {
 				}
 			}
 
-			oldHead, newHead, err := s.FollowRangeHead()
+			mv, err := s.FollowRangeHead()
 			if err != nil {
 				t.Fatal(err)
 			}
-			if moved := newHead != ""; moved != tt.wantMove {
-				t.Fatalf("moved = %v (%s -> %s); want %v", moved, oldHead, newHead, tt.wantMove)
+			if moved := mv.NewHead != ""; moved != tt.wantMove {
+				t.Fatalf("moved = %v (%s -> %s); want %v", moved, mv.OldHead, mv.NewHead, tt.wantMove)
+			}
+			if mv.Rewritten {
+				t.Errorf("Rewritten = true for a commit on top; want false")
 			}
 			s.mu.RLock()
 			f := s.Focus
@@ -1561,4 +1564,261 @@ func TestScopedLineCounter_LazyFileHash(t *testing.T) {
 			t.Errorf("lazy=%v adds=%d hash=%q", lazy, adds, hash)
 		}
 	})
+}
+
+// TestFollowRangeHead_Rebased covers #1253: a range that follows HEAD, whose
+// branch is rebased between rounds. The new head no longer descends from the
+// old one, so the move counts as a rewrite and every comment on the base is
+// carried: lines re-anchored, replies kept, a thread on a line that changed
+// marked Drifted, a file the branch renamed followed, review comments
+// carried, and the result saved. A comment of another range stays put.
+func TestFollowRangeHead_Rebased(t *testing.T) {
+	dir := initTestRepo(t)
+	writeFile(t, filepath.Join(dir, "a.go"), "func Keep() {}\nfunc Edit() int {\n\treturn 1\n}\n")
+	writeFile(t, filepath.Join(dir, "old.go"), "package sample\nfunc Old() {}\n")
+	gitT(t, dir, "add", "-A")
+	gitT(t, dir, "commit", "-q", "-m", "initial")
+	base := gitT(t, dir, "rev-parse", "HEAD")
+
+	gitT(t, dir, "checkout", "-q", "-b", "feat")
+	commitAt(t, dir, "a.go", "func Keep() {}\nfunc Edit() int {\n\treturn 2\n}\nfunc Stay() {}\n", "feat a")
+	oldHead := commitAt(t, dir, "old.go", "package sample\nfunc Old() {}\nfunc Added() {}\n", "feat old")
+
+	s := &Session{RepoRoot: dir, OutputDir: dir, VCS: &vcs.GitVCS{}, Branch: "feat"}
+	if err := s.SetFocus(Focus{Kind: FocusRange, BaseSHA: base, HeadSHA: oldHead, HeadRef: "HEAD", DiffScope: DiffScopeLayer}); err != nil {
+		t.Fatal(err)
+	}
+	stayC, ok := s.AddComment("a.go", 5, 5, "", "stay comment", "", "r", "")
+	if !ok {
+		t.Fatal("AddComment stay failed")
+	}
+	s.AddReply("a.go", stayC.ID, "agent reply", "agent", "")
+	driftC, ok := s.AddComment("a.go", 3, 3, "", "edit comment", "", "r", "")
+	if !ok {
+		t.Fatal("AddComment drift failed")
+	}
+	renamedC, ok := s.AddComment("old.go", 3, 3, "", "renamed file comment", "", "r", "")
+	if !ok {
+		t.Fatal("AddComment old.go failed")
+	}
+	reviewC := s.AddReviewComment("overall thread", "r", "")
+	if err := s.SyncWriteFiles(); err != nil {
+		t.Fatal(err)
+	}
+
+	// A comment of another range, seeded on disk, must keep its key.
+	identity := filepath.Join(dir, ".crit")
+	cj, err := readCritJSONFromDisk(identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherKey := fmt.Sprintf("range:%s..%s", oldHead, oldHead)
+	aFile := cj.Files["a.go"]
+	aFile.Comments = append(aFile.Comments, Comment{
+		ID: "other", Body: "unrelated", StartLine: 1, EndLine: 1, Scope: "line", DiffScope: "layer", FocusKey: otherKey,
+	})
+	cj.Files["a.go"] = aFile
+	if err := saveCritJSONToDisk(identity, cj); err != nil {
+		t.Fatal(err)
+	}
+
+	// main moves on, feat is rebased onto it, then renames old.go and edits.
+	gitT(t, dir, "checkout", "-q", "main")
+	commitAt(t, dir, "upstream.go", "upstream\n", "main moves")
+	gitT(t, dir, "checkout", "-q", "feat")
+	gitT(t, dir, "rebase", "-q", "main")
+	gitT(t, dir, "mv", "old.go", "new.go")
+	writeFile(t, filepath.Join(dir, "a.go"), "// top 1\n// top 2\nfunc Keep() {}\nfunc Edit() int {\n\tpanic(\"changed\")\n}\nfunc Stay() {}\n")
+	writeFile(t, filepath.Join(dir, "new.go"), "// moved\npackage sample\nfunc Old() {}\nfunc Added() {}\n")
+	gitT(t, dir, "add", "-A")
+	gitT(t, dir, "commit", "-q", "-m", "rename and edit")
+	newHead := gitT(t, dir, "rev-parse", "HEAD")
+
+	s.sessionStarted.Store(1)
+	mv, err := s.FollowRangeHead()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mv.NewHead != newHead || !mv.Rewritten || mv.Carried != 4 {
+		t.Fatalf("FollowRangeHead = %+v; want new head %s, rewritten, 4 carried", mv, newHead)
+	}
+
+	wantKey := fmt.Sprintf("range:%s..%s", base, newHead)
+	got := map[string]Comment{}
+	for _, c := range s.GetComments("a.go") {
+		got[c.ID] = c
+	}
+	if c, ok := got[stayC.ID]; !ok || c.StartLine != 7 || c.Drifted || c.FocusKey != wantKey || len(c.Replies) != 1 {
+		t.Errorf("stay comment = %+v (found %v); want line 7, not drifted, key %q, reply kept", c, ok, wantKey)
+	}
+	if c, ok := got[driftC.ID]; !ok || !c.Drifted {
+		t.Errorf("edit comment = %+v (found %v); want drifted", c, ok)
+	}
+	if _, leaked := got["other"]; leaked {
+		t.Error("comment of another range carried")
+	}
+	if c, ok := findComment(s.GetComments("new.go"), renamedC.ID); !ok || c.StartLine != 4 || c.Drifted {
+		t.Errorf("renamed-file comment = %+v (found %v); want new.go line 4, not drifted", c, ok)
+	}
+	if rc := s.GetReviewComments(); len(rc) != 1 || rc[0].ID != reviewC.ID || rc[0].FocusKey != wantKey {
+		t.Errorf("review comments = %+v; want %s with key %q", rc, reviewC.ID, wantKey)
+	}
+
+	cj, err = readCritJSONFromDisk(identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := map[string]string{}
+	for path, f := range cj.Files {
+		for _, c := range f.Comments {
+			if _, dup := keys[c.ID]; dup {
+				t.Errorf("comment %s saved twice (again at %s)", c.ID, path)
+			}
+			keys[c.ID] = c.FocusKey
+		}
+	}
+	for _, id := range []string{stayC.ID, driftC.ID, renamedC.ID} {
+		if keys[id] != wantKey {
+			t.Errorf("saved key of %s = %q; want %q", id, keys[id], wantKey)
+		}
+	}
+	if keys["other"] != otherKey {
+		t.Errorf("saved key of the other range's comment = %q; want %q", keys["other"], otherKey)
+	}
+}
+
+// TestFollowRangeHead_RewriteDetection: a rebase or an amend on the review's
+// branch is a rewrite and carries the comments. Checking out another branch
+// from the same base is not, and leaves them where they are.
+func TestFollowRangeHead_RewriteDetection(t *testing.T) {
+	tests := []struct {
+		name          string
+		move          func(t *testing.T, dir string)
+		wantRewritten bool
+		wantCarried   int
+	}{
+		{
+			name: "rebased in place",
+			move: func(t *testing.T, dir string) {
+				gitT(t, dir, "checkout", "-q", "main")
+				commitAt(t, dir, "upstream.go", "upstream\n", "main moves")
+				gitT(t, dir, "checkout", "-q", "feat")
+				gitT(t, dir, "rebase", "-q", "main")
+			},
+			wantRewritten: true, wantCarried: 1,
+		},
+		{
+			name: "amended",
+			move: func(t *testing.T, dir string) {
+				gitT(t, dir, "commit", "-q", "--amend", "-m", "feat, reworded")
+			},
+			wantRewritten: true, wantCarried: 1,
+		},
+		{
+			name: "switched to another branch from the same base",
+			move: func(t *testing.T, dir string) {
+				gitT(t, dir, "checkout", "-q", "-b", "other", "main")
+				commitAt(t, dir, "a.go", "one\ntwo\nthree\nother\n", "other work")
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := initTestRepo(t)
+			base := gitT(t, dir, "rev-parse", "HEAD")
+			gitT(t, dir, "checkout", "-q", "-b", "feat")
+			oldHead := commitAt(t, dir, "a.go", "one\ntwo\nthree\n", "feat")
+
+			s := &Session{RepoRoot: dir, OutputDir: dir, VCS: &vcs.GitVCS{}, Branch: "feat"}
+			if err := s.SetFocus(Focus{Kind: FocusRange, BaseSHA: base, HeadSHA: oldHead, HeadRef: "HEAD", DiffScope: DiffScopeLayer}); err != nil {
+				t.Fatal(err)
+			}
+			c, ok := s.AddComment("a.go", 2, 2, "", "on two", "", "r", "")
+			if !ok {
+				t.Fatal("AddComment failed")
+			}
+			flushWrites(s)
+			s.sessionStarted.Store(1)
+
+			tt.move(t, dir)
+			mv, err := s.FollowRangeHead()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mv.NewHead == "" || mv.Rewritten != tt.wantRewritten || mv.Carried != tt.wantCarried {
+				t.Fatalf("FollowRangeHead = %+v; want a move, rewritten %v, %d carried", mv, tt.wantRewritten, tt.wantCarried)
+			}
+			_, got, ok := commentByID(s, c.ID)
+			wantKey := fmt.Sprintf("range:%s..%s", base, oldHead)
+			if tt.wantCarried > 0 {
+				wantKey = fmt.Sprintf("range:%s..%s", base, mv.NewHead)
+			}
+			if !ok || got.FocusKey != wantKey {
+				t.Errorf("comment key = %q (found %v); want %q", got.FocusKey, ok, wantKey)
+			}
+		})
+	}
+}
+
+// TestFollowRangeHead_RenameSavedOnce: when the branch renames a commented
+// file between rounds, the carried comments are saved at the new path only,
+// not again at the old path with their old key.
+func TestFollowRangeHead_RenameSavedOnce(t *testing.T) {
+	dir := initTestRepo(t)
+	writeFile(t, filepath.Join(dir, "old.go"), "package p\nfunc A() {}\n")
+	gitT(t, dir, "add", "-A")
+	gitT(t, dir, "commit", "-q", "-m", "initial")
+	base := gitT(t, dir, "rev-parse", "HEAD")
+	gitT(t, dir, "checkout", "-q", "-b", "feat")
+	oldHead := commitAt(t, dir, "old.go", "package p\nfunc A() {}\nfunc B() {}\n", "add B")
+
+	s := &Session{RepoRoot: dir, OutputDir: dir, VCS: &vcs.GitVCS{}, Branch: "feat"}
+	if err := s.SetFocus(Focus{Kind: FocusRange, BaseSHA: base, HeadSHA: oldHead, HeadRef: "HEAD", DiffScope: DiffScopeLayer}); err != nil {
+		t.Fatal(err)
+	}
+	c, ok := s.AddComment("old.go", 3, 3, "", "about B", "", "r", "")
+	if !ok {
+		t.Fatal("AddComment failed")
+	}
+	if err := s.SyncWriteFiles(); err != nil {
+		t.Fatal(err)
+	}
+
+	gitT(t, dir, "mv", "old.go", "new.go")
+	gitT(t, dir, "commit", "-q", "-m", "rename")
+	s.sessionStarted.Store(1)
+	mv, err := s.FollowRangeHead()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mv.Rewritten || mv.Carried != 1 {
+		t.Fatalf("FollowRangeHead = %+v; want not rewritten, 1 carried", mv)
+	}
+
+	cj, err := readCritJSONFromDisk(filepath.Join(dir, ".crit"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, f := range cj.Files {
+		for _, sc := range f.Comments {
+			if sc.ID == c.ID && path != "new.go" {
+				t.Errorf("comment also saved at %s with key %q", path, sc.FocusKey)
+			}
+		}
+	}
+}
+
+// commentByID finds a comment by ID in s.Files whatever view it belongs to,
+// and returns the path of the file entry holding it.
+func commentByID(s *Session, id string) (string, Comment, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, fe := range s.Files {
+		for _, c := range fe.Comments {
+			if c.ID == id {
+				return fe.Path, c, true
+			}
+		}
+	}
+	return "", Comment{}, false
 }
