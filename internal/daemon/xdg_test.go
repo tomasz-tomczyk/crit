@@ -14,7 +14,7 @@ func TestStateDirsFollowXDGStateHome(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", stateHome)
 	root := filepath.Join(stateHome, "crit")
 
-	sessions, err := SessionsDir()
+	sessions, err := sessionsDir()
 	if err != nil || sessions != filepath.Join(root, "sessions") {
 		t.Fatalf("SessionsDir = %q, %v; want %q", sessions, err, filepath.Join(root, "sessions"))
 	}

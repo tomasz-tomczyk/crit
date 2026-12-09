@@ -281,7 +281,7 @@ func TestLoadShareConfigRelativeOutputAnchoredToRepoRoot(t *testing.T) {
 	}
 	t.Chdir(nestedDir)
 
-	cfg := LoadShareConfig()
+	cfg := config.LoadCurrentConfigOrGlobal()
 	canonicalRepo, err := filepath.EvalSymlinks(repoDir)
 	if err != nil {
 		t.Fatal(err)

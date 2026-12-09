@@ -10,10 +10,6 @@ func StopAllDaemonsForCWD(cwd string) {
 	stopAllDaemonsForCWD(cwd)
 }
 
-func SessionsDir() (string, error) {
-	return sessionsDir()
-}
-
 func CleanOrphanedSessions() {
 	cleanOrphanedSessions()
 }
@@ -24,8 +20,4 @@ func TerminationSignals() []os.Signal {
 
 func TerminateProcess(proc *os.Process) error {
 	return terminateProcess(proc)
-}
-
-func IsDaemonAlive(s SessionEntry) bool {
-	return isDaemonAlive(s)
 }

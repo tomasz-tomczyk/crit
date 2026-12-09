@@ -1286,7 +1286,7 @@ func clearShareState(critPath string) error {
 // config. Terminal share/fetch/unpublish cannot authenticate to crit-web behind
 // an SSO reverse proxy — those operations must use the browser UI relay instead.
 func checkProxyAuthCLIAllowed(command string) error {
-	if !loadShareConfig().ProxyAuth {
+	if !config.LoadCurrentConfigOrGlobal().ProxyAuth {
 		return nil
 	}
 	return fmt.Errorf(`%s is unavailable with proxy_auth enabled
@@ -1294,12 +1294,6 @@ func checkProxyAuthCLIAllowed(command string) error {
 Your crit-web instance is behind an SSO reverse proxy. Terminal commands cannot authenticate there — use Crit's browser interface instead
 
 proxy_auth is set in the global crit config (global config only)`, command)
-}
-
-// loadShareConfig loads the merged config.Config from the current directory context.
-// Used by share/fetch/unpublish commands to avoid redundant config parsing.
-func loadShareConfig() config.Config {
-	return config.LoadCurrentConfigOrGlobal()
 }
 
 // resolveShareURL resolves the share service URL from flag > env > config > fallback.

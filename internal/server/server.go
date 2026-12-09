@@ -1190,7 +1190,8 @@ func (s *Server) handleShare(w http.ResponseWriter, r *http.Request) { //nolint:
 		return
 	}
 
-	critPath := s.session.Load().CritJSONPath()
+	sess := s.session.Load()
+	critPath := sess.CritJSONPath()
 
 	// Comments are loaded from the review file by their session path. For a
 	// preview the uploaded files are crawled (keyed by the entry path), but the
@@ -1198,14 +1199,14 @@ func (s *Server) handleShare(w http.ResponseWriter, r *http.Request) { //nolint:
 	// load, then shareReviewFiles re-keys them to the crawl entry. The scope is
 	// always the session's file identity so restoreShareStateLocked matches it
 	// on restart (it recomputes scope from s.Files, not from the crawled set).
-	scopePaths := s.session.Load().FilePathsSnapshot()
+	scopePaths := sess.FilePathsSnapshot()
 	commentPaths := filePaths
 	if reviewType == "preview" {
 		commentPaths = scopePaths
 	}
 
-	cliArgs := s.shareCLIArgsForSession(s.session.Load())
-	res, err := share.ShareReviewFilesWithCLIArgs(critPath, files, commentPaths, target.URL, target.Auth.Token, s.author, cliArgs, shareReq.Org, shareReq.Visibility, reviewType, s.session.Load().ShareRepoName())
+	cliArgs := s.shareCLIArgsForSession(sess)
+	res, err := share.ShareReviewFilesWithCLIArgs(critPath, files, commentPaths, target.URL, target.Auth.Token, s.author, cliArgs, shareReq.Org, shareReq.Visibility, reviewType, sess.ShareRepoName())
 	if err != nil {
 		if errors.Is(err, share.ErrShareUnauthorized) {
 			auth.ClearTargetAuth(target.URL)
@@ -1217,9 +1218,9 @@ func (s *Server) handleShare(w http.ResponseWriter, r *http.Request) { //nolint:
 		return
 	}
 
-	s.session.Load().SetSharedTarget(res.URL, target.URL, res.DeleteToken)
-	s.session.Load().SetShareScope(share.ShareScope(scopePaths))
-	s.session.Load().SetShareOrgInfo(shareReq.Org, shareReq.OrgName, shareReq.Visibility)
+	sess.SetSharedTarget(res.URL, target.URL, res.DeleteToken)
+	sess.SetShareScope(share.ShareScope(scopePaths))
+	sess.SetShareOrgInfo(shareReq.Org, shareReq.OrgName, shareReq.Visibility)
 	s.recordSharedLines(share.SharedLines(res.Comments))
 	if s.configConfigured {
 		_ = config.MutateShareTargets(func(_ *[]config.ShareTarget) error { return nil })

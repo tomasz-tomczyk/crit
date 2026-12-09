@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/tomasz-tomczyk/crit/internal/config"
 	"github.com/tomasz-tomczyk/crit/internal/session"
 )
 
@@ -53,7 +54,7 @@ func TestExportWrappers_Smoke(t *testing.T) {
 		t.Errorf("remap preview file = %q, want %q", comments[0].File, "docs/preview.html")
 	}
 
-	cfg := LoadShareConfig()
+	cfg := config.LoadCurrentConfigOrGlobal()
 	_ = ResolveShareURL("", cfg, "https://fallback")
 	_ = ResolveAuthToken(cfg)
 
