@@ -123,3 +123,27 @@ func TestMergeWebComments_ReplyUpdateStoresWebID(t *testing.T) {
 		t.Errorf("replies = %+v, want web_id wr-9", replies)
 	}
 }
+
+// After a re-share that sent web_id, crit-web keeps its row with no
+// external_id. The next pull must still see it as the comment it already
+// has, even when the local file path differs from crit-web's (a preview
+// outside cwd), and merge new replies into it.
+func TestDedupWebComments_MatchesByWebID(t *testing.T) {
+	cj := session.CritJSON{Files: map[string]session.CritJSONFile{
+		"../site/page.html": {Comments: []session.Comment{
+			{ID: "web-2", Body: "web reviewer comment", StartLine: 1, EndLine: 1, WebID: "wc-1"},
+		}},
+	}}
+	incoming := []WebComment{
+		{ID: "wc-1", Body: "web reviewer comment", FilePath: "page.html", StartLine: 1, EndLine: 1,
+			Replies: []WebReply{{ID: "wr-1", Body: "new reply"}}},
+		{ID: "wc-2", Body: "another comment", FilePath: "page.html", StartLine: 2, EndLine: 2},
+	}
+	fresh, updates := DedupWebComments(cj, incoming)
+	if len(fresh) != 1 || fresh[0].ID != "wc-2" {
+		t.Errorf("new comments = %+v, want only wc-2", fresh)
+	}
+	if got := updates["web-2"]; len(got) != 1 || got[0].ID != "wr-1" {
+		t.Errorf("reply updates = %+v, want wr-1 under web-2", updates)
+	}
+}
