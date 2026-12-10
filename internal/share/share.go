@@ -659,6 +659,7 @@ type WebReply struct {
 	Body              string `json:"body"`
 	AuthorDisplayName string `json:"author_display_name"`
 	UserID            string `json:"user_id"`
+	AuthorType        string `json:"author_type,omitempty"`
 }
 
 // WebComment is the shape of a comment returned by GET /api/reviews/:token/comments.
@@ -678,6 +679,7 @@ type WebComment struct {
 	AuthorDisplayName string             `json:"author_display_name"`
 	AuthorIdentity    string             `json:"author_identity"`
 	UserID            string             `json:"user_id"`
+	AuthorType        string             `json:"author_type,omitempty"`
 	Quote             string             `json:"quote"`
 	QuoteOffset       *int               `json:"quote_offset,omitempty"`
 	Scope             string             `json:"scope"`
@@ -1131,10 +1133,11 @@ func mergeWebCommentsInto(cj *session.CritJSON, newComments []WebComment, replyU
 		var replies []session.Reply
 		for _, wr := range wc.Replies {
 			replies = append(replies, session.Reply{
-				ID:     session.RandomReplyID(),
-				Body:   wr.Body,
-				Author: wr.AuthorDisplayName,
-				UserID: wr.UserID,
+				ID:         session.RandomReplyID(),
+				Body:       wr.Body,
+				Author:     wr.AuthorDisplayName,
+				UserID:     wr.UserID,
+				AuthorType: wr.AuthorType,
 			})
 		}
 		c := session.StampWithFocus(session.Comment{
@@ -1148,6 +1151,7 @@ func mergeWebCommentsInto(cj *session.CritJSON, newComments []WebComment, replyU
 			Drifted:       wc.Drifted,
 			Author:        wc.AuthorDisplayName,
 			UserID:        wc.UserID,
+			AuthorType:    wc.AuthorType,
 			Scope:         wc.Scope,
 			ReviewRound:   wc.ReviewRound,
 			Resolved:      wc.Resolved,
@@ -1245,10 +1249,11 @@ func mergeRepliesIntoComment(c session.Comment, webReplies []WebReply) session.C
 			continue
 		}
 		c.Replies = append(c.Replies, session.Reply{
-			ID:     session.RandomReplyID(),
-			Body:   wr.Body,
-			Author: wr.AuthorDisplayName,
-			UserID: wr.UserID,
+			ID:         session.RandomReplyID(),
+			Body:       wr.Body,
+			Author:     wr.AuthorDisplayName,
+			UserID:     wr.UserID,
+			AuthorType: wr.AuthorType,
 		})
 	}
 	return c
