@@ -100,7 +100,7 @@ Response sync and remote finish (`responses_integration_test.go`). Each runs cri
 | `TestShareSyncResponses_ShareUploadsResponsesOnce` | A signed-in share uploads local responses; re-shares and fetch don't duplicate them |
 | `TestShareSyncResponses_AnonymousShareDropsResponses` | An anonymous share stores no responses; files and comments still go |
 | `TestShareSyncResponses_HostedBadUserTokenSharesAnonymously` | Hosted only: a bad user token falls back to an anonymous share (unlike a `crit_sa_` token) |
-| `TestShareSyncResponses_FetchWebResponses` | `crit fetch` pulls a reviewer's response and comments (origin `web`, comment ids mapped); repeated fetch and re-share don't duplicate |
+| `TestShareSyncResponses_FetchWebResponses` | `crit fetch` pulls a reviewer's response and comments (origin `web`, comment ids mapped); repeated fetch and re-share don't duplicate; the re-share keeps the reviewer's comments, author and response link |
 | `TestShareSyncResponses_FetchWaitEndsOnWebResponse` | `crit fetch --wait` ends on a reviewer's response and prints the same prompt as a local Finish |
 | `TestShareSyncResponses_FetchWaitIgnoresOwnResponse` | The sharer's own response doesn't end `--wait` |
 | `TestShareSyncResponses_FetchWaitUntilApproved` | `--until approved` ignores `commented` |
@@ -108,7 +108,7 @@ Response sync and remote finish (`responses_integration_test.go`). Each runs cri
 | `TestShareSyncResponses_ShareWait` | `crit share --wait` end to end (URL on stderr, prompt on stdout) |
 | `TestShareSyncResponses_DaemonWaitEndsOnWebResponse` | A client waiting on a shared review's daemon ends on a crit-web response |
 | `TestShareSyncResponses_NewCLIOldWeb` | Needs `--old-web`: share and fetch skip `/responses` silently; `--wait` fails at once with the upgrade message |
-| `TestShareSyncResponses_OldCLINewWeb` | Needs `CRIT_OLD_BINARY`: the old CLI shares and re-shares; stored responses are kept and no drafts appear; the new CLI then pulls the response |
+| `TestShareSyncResponses_OldCLINewWeb` | Needs `CRIT_OLD_BINARY`: the old CLI shares and re-shares; stored responses are kept and no drafts appear; the new CLI then pulls the response. Skips the comment-kept check: the old CLI sends no `web_id` |
 | `TestShareSyncResponses_ProxyAuthBlocksFetchWait` | `proxy_auth: true` blocks `crit fetch --wait` and `crit share --wait` before any request |
 
 #### Adding new tests
