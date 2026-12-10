@@ -20,7 +20,7 @@ var integrationHashes = map[string]string{
 	"integrations/claude-code/hooks/hooks.json":                  "beba2c8bd252637ff31b57ed868e4d56135e1a3f429f872befbd2d34b834512b",
 	"integrations/claude-code/skills/crit-cli/SKILL.md":          "e7993d2de672847cff34120ac9cad28af8c48513b1436492b89e86e7bcc11292",
 	"integrations/claude-code/skills/crit-story/SKILL.md":        "8045c8c050aa9e42cf32477953f359022277886a67bc76ff1239f750dfff6bd5",
-	"integrations/claude-code/skills/crit/SKILL.md":              "a587ea95d8cb510e344eecbb3053607778fbfad9249bb72887b2aa09fae2bd7a",
+	"integrations/claude-code/skills/crit/SKILL.md":              "4d620eca73798b1bfee2b16d66fa97f758b5dee537a5fbc85ebf894c1c2fbe31",
 	"integrations/cline/crit-story.md":                           "98d9312a64f8b7a8fb2a9a515087425735333c565ad7238f80227574ccae10c4",
 	"integrations/cline/crit.md":                                 "e674d1903cdec07f26436debd81084fbe04426904360f4169d222184bfde2ead",
 	"integrations/cline/skills/crit-cli/SKILL.md":                "33b6787f8f1c8b91398ab6f139541e5cdf23c859160d31a27432fa6758ef80b6",

@@ -82,12 +82,12 @@ crit migrate-xdg [--dry-run]       # Move ~/.crit.config.json and ~/.crit/ to th
 crit pull [pr-number]         # Fetch GitHub PR comments into the review file
 crit push [--dry-run] [--event <type>] [-m <msg>] [--commit <sha>] [pr]  # Post review comments as a GitHub PR review
 crit pr [num|url]             # Thin shim — forwards to `crit review --pr <n>`; no arg = PR for current branch
-crit fetch ...                # Fetch remote artefacts (see runFetch)
+crit fetch [--wait [--timeout <dur>] [--until <states>]]  # Pull crit-web comments and responses; --wait blocks for a crit-web response and prints the finish prompt
 crit comment <path>:<line[-end]> <body>         # Add a comment (no server needed)
 crit comment --selector <css> [--route <path>] <body>  # Pin a DOM element (live or HTML preview)
 crit comment --reply-to <id> [--resolve] <body> # Reply to a comment
 crit comment --json [--file <path>] [--author <name>]  # Bulk add comments from JSON (stdin or --file; - = stdin)
-crit share <file> [file...]   # Share files to crit-web, print URL
+crit share [--wait ...] <file> [file...]  # Share files to crit-web, print URL; --wait then waits like `crit fetch --wait`
 crit unpublish                # Remove shared review from crit-web
 crit config [--generate]      # Print resolved config (or starter template)
 crit install <agent>          # Install integration config for an AI tool
@@ -248,6 +248,7 @@ Session-scoped:
 - `POST /api/share-url` / `DELETE /api/share-url` — persist or unpublish shared URL
 - `POST /api/finish` — write review file, return prompt for agent. Optional JSON body `{state, body}`: `state` is `commented` | `approved` | `changes_requested`, `body` an optional summary. No state → approved when no comment is unresolved, else commented. Appends a response to the review file's `responses`
 - `GET  /api/responses` — the review's responses (finished reviews), oldest first
+- `POST /api/responses/merge` — merge crit-web responses the browser pulled through the proxy_auth popup relay (`{responses: [...]}` in crit-web's shape)
 - `GET  /api/events` — SSE stream (file-changed, edit-detected, server-shutdown)
 - `GET  /api/wait-for-event` — long-poll until finish (used by `crit` daemon mode)
 - `POST /api/round-complete` — agent signals all edits done; triggers new round

@@ -145,6 +145,21 @@ crit unpublish [file...]
 ```
 </important>
 
+<important if="the user wants someone else to review on crit-web (a remote review), or the reviewer is not at this machine">
+Share the files and wait for a response on crit-web in one blocking command. Run it **in the background** with `run_in_background: true` and `timeout: 86400000`, as in Step 2:
+
+```bash
+crit share --wait <file> [file...]
+```
+
+The URL goes to stderr — relay it: **"Shared at <url>. I'll continue when a reviewer responds on crit-web."** The command returns when someone other than you submits a response (Comment, Approve or Request changes) in the current round. Its stdout is the same as a local Finish, and it names who responded, so continue with Step 3 and Step 4. The finish prompt gives the command for the next round (`crit share --wait …` again, which uploads your changes). If the review is already shared, use `crit fetch --wait` to wait without sharing again.
+
+- `--until approved,changes_requested` ignores plain comments and waits for a decision.
+- `--timeout 2h` gives up after the duration and exits non-zero; tell the user nobody responded yet.
+- If it fails with "this crit-web doesn't support remote finish", the instance is too old: tell the user, and fall back to `crit fetch` when they say the reviewer is done.
+- With `proxy_auth` set, the terminal cannot reach crit-web: use the local review in the browser instead.
+</important>
+
 <important if="you are about to add --qr to a share command">
 Only use `--qr` in real terminal environments with monospace rendering. Skip it in mobile apps (Claude Code mobile) or web chat UIs — Unicode block characters won't render.
 
