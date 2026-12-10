@@ -93,6 +93,10 @@ type Server struct {
 	cliArgs             []string     // positional file args; flags (--pr, --range, etc.) are not preserved
 	prList              *PRListCache // 60s cache for picker "Other PRs"
 
+	// reviewClients counts review-cycle requests waiting for a finish, so
+	// /api/health can report when a client is ready to receive one.
+	reviewClients atomic.Int32
+
 	// listenHost is the host the server is bound to (e.g. "127.0.0.1" or
 	// "0.0.0.0"). Set via SetListenHost after construction. When set to a
 	// loopback address, ServeHTTP enforces that the request Host header is
@@ -2835,6 +2839,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{
 		"status":          "ok",
 		"browser_clients": browserClients,
+		"review_clients":  s.reviewClients.Load(),
 		"api_version":     APIVersion,
 	})
 }
@@ -2863,6 +2868,8 @@ func (s *Server) handleReviewCycle(w http.ResponseWriter, r *http.Request) {
 	// SignalRoundComplete and Subscribe.
 	ch := sess.Subscribe()
 	defer sess.Unsubscribe(ch)
+	s.reviewClients.Add(1)
+	defer s.reviewClients.Add(-1)
 
 	// A shared review can also be finished on crit-web: watch for a response
 	// there while this client waits.
