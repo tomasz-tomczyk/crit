@@ -405,3 +405,48 @@ func TestEvaluateTrust_HookFileSourcesInConfig(t *testing.T) {
 		t.Fatalf("sources = %v, want config + file hook paths", st.Sources)
 	}
 }
+
+func TestRenderFinish_StockApprovedStates(t *testing.T) {
+	testutil.SetHome(t, t.TempDir())
+	tests := []struct {
+		name       string
+		mode       string
+		unresolved int
+		total      int
+		summary    string
+		want       []string
+		notWant    []string
+	}{
+		{"no comments", "files", 0, 0, "", []string{"Review approved with no comments"}, []string{"Approved with comments", "Reviewer summary"}},
+		{"all resolved", "files", 0, 2, "", []string{"All comments are resolved"}, []string{"Approved with comments"}},
+		{"with comments", "files", 1, 1, "", []string{"Approved with comments: make these last changes, then you're done. Don't start another review round.", `"body":"fix"`}, []string{"crit --session"}},
+		{"with summary", "files", 0, 0, "Nice work", []string{"Reviewer summary: Nice work"}, nil},
+		{"story with comments", "story", 1, 1, "", []string{"Story-mode review approved with comments", "Don't start another review round."}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := prompt.Context{
+				Mode:                   tt.mode,
+				UnresolvedCount:        tt.unresolved,
+				TotalCount:             tt.total,
+				CommentsUnresolvedJSON: `[{"id":"c_1","body":"fix"}]`,
+				NextRoundCmd:           "crit --session abcd",
+				InternalSessionMode:    "files",
+				Approved:               true,
+				State:                  "approved",
+				Summary:                tt.summary,
+			}
+			result := prompt.RenderFinish(nil, nil, "", "", false, ctx)
+			for _, w := range tt.want {
+				if !strings.Contains(result.Prompt, w) {
+					t.Errorf("prompt %q missing %q", result.Prompt, w)
+				}
+			}
+			for _, w := range tt.notWant {
+				if strings.Contains(result.Prompt, w) {
+					t.Errorf("prompt %q must not contain %q", result.Prompt, w)
+				}
+			}
+		})
+	}
+}

@@ -145,26 +145,26 @@ func TestComputeShareHash(t *testing.T) {
 	files := []ShareFile{{Path: "plan.md", Content: "hello"}}
 	comments := []shareComment{{ExternalID: "c1", Resolved: false}}
 
-	h1 := computeShareHash(files, comments)
+	h1 := computeShareHash(files, comments, nil)
 	if h1 == "" {
 		t.Fatal("expected non-empty hash")
 	}
 
 	// same input → same hash
-	h2 := computeShareHash(files, comments)
+	h2 := computeShareHash(files, comments, nil)
 	if h1 != h2 {
 		t.Errorf("same input should produce same hash, got %q vs %q", h1, h2)
 	}
 
 	// changed file content → different hash
 	files2 := []ShareFile{{Path: "plan.md", Content: "changed"}}
-	if h3 := computeShareHash(files2, comments); h3 == h1 {
+	if h3 := computeShareHash(files2, comments, nil); h3 == h1 {
 		t.Error("changed file content should produce different hash")
 	}
 
 	// changed resolved state → different hash
 	comments2 := []shareComment{{ExternalID: "c1", Resolved: true}}
-	if h4 := computeShareHash(files, comments2); h4 == h1 {
+	if h4 := computeShareHash(files, comments2, nil); h4 == h1 {
 		t.Error("changed resolved state should produce different hash")
 	}
 }
@@ -427,7 +427,7 @@ func TestShareFilesToWeb(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		url, token, err := shareFilesToWeb(files, nil, srv.URL, 1, "", nil, "", "", "", "")
+		url, token, err := shareFilesToWeb(files, nil, nil, srv.URL, 1, "", nil, "", "", "", "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -446,13 +446,13 @@ func TestShareFilesToWeb(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		if _, _, err := shareFilesToWeb(files, nil, srv.URL, 1, "", nil, "", "", "", ""); err == nil {
+		if _, _, err := shareFilesToWeb(files, nil, nil, srv.URL, 1, "", nil, "", "", "", ""); err == nil {
 			t.Fatal("expected error for server error response")
 		}
 	})
 
 	t.Run("network error", func(t *testing.T) {
-		if _, _, err := shareFilesToWeb(files, nil, "http://localhost:1", 1, "", nil, "", "", "", ""); err == nil {
+		if _, _, err := shareFilesToWeb(files, nil, nil, "http://localhost:1", 1, "", nil, "", "", "", ""); err == nil {
 			t.Fatal("expected error for unreachable server")
 		}
 	})
@@ -711,7 +711,7 @@ func TestUpsertShareToWeb_SkipsPUTWhenUnchanged(t *testing.T) {
 
 	files := []ShareFile{{Path: "plan.md", Content: "same"}}
 	comments := []shareComment{}
-	currentHash := computeShareHash(files, comments)
+	currentHash := computeShareHash(files, comments, nil)
 
 	cfg := CritJSON{
 		ShareURL:      srv.URL + "/r/tok",
@@ -890,6 +890,7 @@ func TestRunShareExisting_RemoteDeletedCreatesFreshShare(t *testing.T) {
 		ShareScope:  ShareScope([]string{"plan.md"}),
 		LastShareHash: computeShareHash(
 			[]ShareFile{{Path: "plan.md", Content: "# Plan\n"}},
+			nil,
 			nil,
 		),
 		ReviewRound: 1,
@@ -1354,7 +1355,7 @@ func TestShareFilesToWeb_SendsBearerToken(t *testing.T) {
 	defer server.Close()
 
 	files := []ShareFile{{Path: "plan.md", Content: "# Plan"}}
-	shareFilesToWeb(files, nil, server.URL, 1, "crit_testtoken", nil, "", "", "", "")
+	shareFilesToWeb(files, nil, nil, server.URL, 1, "crit_testtoken", nil, "", "", "", "")
 	if gotAuth != "Bearer crit_testtoken" {
 		t.Errorf("expected Authorization: Bearer crit_testtoken, got %q", gotAuth)
 	}
@@ -2665,7 +2666,7 @@ func TestSharePayloadRepoName(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			if _, _, err := shareFilesToWeb(files, nil, srv.URL, 1, "", nil, "", "", "", repoName); err != nil {
+			if _, _, err := shareFilesToWeb(files, nil, nil, srv.URL, 1, "", nil, "", "", "", repoName); err != nil {
 				t.Fatal(err)
 			}
 			cfg := CritJSON{ShareURL: srv.URL + "/r/tok", DeleteToken: "dt", LastShareHash: "old", ReviewRound: 1}

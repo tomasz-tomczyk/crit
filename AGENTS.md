@@ -246,7 +246,8 @@ Session-scoped:
 - `GET  /api/review-cycle` — review-cycle metadata (round number, edits-since-last)
 - `POST /api/share` — perform a share (POST to crit-web `/api/reviews`); returns URL+delete_token
 - `POST /api/share-url` / `DELETE /api/share-url` — persist or unpublish shared URL
-- `POST /api/finish` — write review file, return prompt for agent
+- `POST /api/finish` — write review file, return prompt for agent. Optional JSON body `{state, body}`: `state` is `commented` | `approved` | `changes_requested`, `body` an optional summary. No state → approved when no comment is unresolved, else commented. Appends a response to the review file's `responses`
+- `GET  /api/responses` — the review's responses (finished reviews), oldest first
 - `GET  /api/events` — SSE stream (file-changed, edit-detected, server-shutdown)
 - `GET  /api/wait-for-event` — long-poll until finish (used by `crit` daemon mode)
 - `POST /api/round-complete` — agent signals all edits done; triggers new round

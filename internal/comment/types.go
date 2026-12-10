@@ -11,6 +11,7 @@ type (
 	Comment        = session.Comment
 	DOMAnchor      = session.DOMAnchor
 	Reply          = session.Reply
+	Response       = session.Response
 	Focus          = session.Focus
 	inheritedScope = session.InheritedScope
 )

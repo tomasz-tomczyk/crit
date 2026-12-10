@@ -1,4 +1,6 @@
-{{if eq .unresolved_count 1}}The review finished with 1 unresolved comment.{{else}}The review finished with {{.unresolved_count}} unresolved comments.{{end}}
+{{if eq .unresolved_count 1}}The review finished with 1 unresolved comment.{{else}}The review finished with {{.unresolved_count}} unresolved comments.{{end}}{{if eq .state "changes_requested"}} The reviewer requested changes.{{end}}{{if .summary}}
+
+Reviewer summary: {{.summary}}{{end}}
 
 {{if .comments_unresolved_json}}{{.comments_unresolved_json}}
 
