@@ -238,7 +238,7 @@ All routes wrapped with `s.withReady` return 503 until session init completes �
 
 Session-scoped:
 
-- `GET  /api/health` — liveness probe (no readiness gate; used for daemon health checks); `{status, browser_clients, api_version}` — bump `APIVersion` only for breaking HTTP API changes; missing `api_version` = 0
+- `GET  /api/health` — liveness probe (no readiness gate; used for daemon health checks); `{status, browser_clients, review_clients, api_version}` (`review_clients` = review-cycle requests waiting for a finish) — bump `APIVersion` only for breaking HTTP API changes; missing `api_version` = 0
 - `GET  /api/qr` — QR code for current shared URL
 - `POST /api/shutdown?pid=<daemon pid>` - graceful stop, same path as SIGTERM; CLI-only (403 on `Sec-Fetch-Site`/`Origin`), 409 when `pid` is another daemon's (checked before readiness, so also during init)
 - `GET  /api/session` — session metadata

@@ -4204,6 +4204,57 @@ func TestHandleHealth_WithBrowserClients(t *testing.T) {
 	}
 }
 
+// healthReviewClients reads review_clients from /api/health.
+func healthReviewClients(t *testing.T, s *Server) float64 {
+	t.Helper()
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, httptest.NewRequest("GET", "/api/health", nil))
+	var resp map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decoding health: %v", err)
+	}
+	n, ok := resp["review_clients"].(float64)
+	if !ok {
+		t.Fatalf("review_clients = %v, want a number", resp["review_clients"])
+	}
+	return n
+}
+
+// waitHealthReviewClients polls /api/health until review_clients is want.
+func waitHealthReviewClients(t *testing.T, s *Server, want float64) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for healthReviewClients(t, s) != want {
+		if time.Now().After(deadline) {
+			t.Fatalf("review_clients = %v, want %v", healthReviewClients(t, s), want)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestHandleHealth_ReviewClients(t *testing.T) {
+	s, session := newTestServer(t)
+	session.SetAwaitingFirstReview(true)
+	if n := healthReviewClients(t, s); n != 0 {
+		t.Fatalf("review_clients before any client = %v, want 0", n)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/api/review-cycle", nil))
+	}()
+	waitHealthReviewClients(t, s, 1)
+
+	s.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/api/finish", nil))
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("review-cycle did not return in time")
+	}
+	waitHealthReviewClients(t, s, 0)
+}
+
 func TestHandleHealth_MethodNotAllowed(t *testing.T) {
 	srv, _ := newTestServer(t)
 	req := httptest.NewRequest("POST", "/api/health", nil)
