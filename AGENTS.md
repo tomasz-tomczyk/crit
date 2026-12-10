@@ -214,7 +214,7 @@ CI runs E2E on PRs via `.github/workflows/test.yml`; a separate `coverage.yml` u
 
 `share_integration_test.go` exercises the crit ↔ crit-web share flow. When modifying share logic, the share payload, comment sync, or any crit-web interaction:
 
-1. Run: `make e2e-share` (or `./scripts/e2e-share.sh`)
+1. Run: `make e2e-share` (self-hosted, then hosted crit-web; or `./scripts/e2e-share.sh [--hosted]`). Set `CRIT_OLD_WEB_DIR` and `CRIT_OLD_BINARY` to also run the old crit-web / old CLI compatibility tests
 2. Add new test cases for new share functionality — name them `TestShareSync*`
 3. Inspect on web: `./scripts/e2e-share.sh --serve` starts crit-web and logs review URLs
 

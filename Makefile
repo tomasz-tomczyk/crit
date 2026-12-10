@@ -65,8 +65,12 @@ test-share-sync-selfhosted: build
 test-live-cdp:
 	go test -tags integration -run TestLiveCDPIntegration -v -count=1 ./internal/live/...
 
+# Runs the share suite against a self-hosted crit-web, then a hosted one.
+# CRIT_OLD_WEB_DIR (an older crit-web checkout) and CRIT_OLD_BINARY (an older
+# crit build) turn on the compatibility tests.
 e2e-share:
-	./scripts/e2e-share.sh
+	./scripts/e2e-share.sh $(if $(CRIT_OLD_WEB_DIR),--old-web $(CRIT_OLD_WEB_DIR))
+	./scripts/e2e-share.sh --hosted $(if $(CRIT_OLD_WEB_DIR),--old-web $(CRIT_OLD_WEB_DIR))
 
 e2e-roundtrip: build
 	./scripts/e2e-roundtrip.sh
