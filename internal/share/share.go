@@ -19,6 +19,7 @@ import (
 
 	"github.com/tomasz-tomczyk/crit/internal/config"
 	"github.com/tomasz-tomczyk/crit/internal/focus"
+	"github.com/tomasz-tomczyk/crit/internal/review"
 	"github.com/tomasz-tomczyk/crit/internal/session"
 )
 
@@ -70,10 +71,10 @@ func ShareScope(paths []string) string {
 }
 
 // computeShareHash returns a short stable hash of the current share state:
-// file contents (for change detection) and comment resolution states.
-// If the hash equals LastShareHash in the review file, nothing has changed since
-// the last push and no new round is needed.
-func computeShareHash(files []ShareFile, comments []ShareComment) string {
+// file contents (for change detection), comment resolution states and the
+// local responses. If the hash equals LastShareHash in the review file,
+// nothing has changed since the last push and no new round is needed.
+func computeShareHash(files []ShareFile, comments []ShareComment, responses []session.Response) string {
 	sorted := make([]ShareFile, len(files))
 	copy(sorted, files)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Path < sorted[j].Path })
@@ -89,7 +90,70 @@ func computeShareHash(files []ShareFile, comments []ShareComment) string {
 	for _, c := range sortedC {
 		fmt.Fprintf(h, "comment:%s:%v\n", c.ExternalID, c.Resolved)
 	}
+	// Responses are append-only and keep their order, so no sort is needed.
+	// Without any, the hash is the same as before responses existed, so an
+	// upgrade alone does not trigger a re-share.
+	for _, r := range ShareResponses(responses) {
+		fmt.Fprintf(h, "response:%s:%s\n", r.ExternalID, r.State)
+	}
 	return hex.EncodeToString(h.Sum(nil)[:8])
+}
+
+// ShareResponse is one local response in a share or upsert payload.
+// ExternalID is the local response id, so crit-web can upsert it by
+// [review_id, external_id] and a re-share does not duplicate it.
+// CommentExternalIDs are the local ids of the comments it grouped, which are
+// also those comments' external_id in the same payload.
+type ShareResponse struct {
+	ExternalID         string   `json:"external_id"`
+	ReviewRound        int      `json:"review_round"`
+	State              string   `json:"state"`
+	Body               string   `json:"body,omitempty"`
+	Author             string   `json:"author_display_name,omitempty"`
+	SubmittedAt        string   `json:"submitted_at"`
+	CommentExternalIDs []string `json:"comment_external_ids,omitempty"`
+}
+
+// ShareResponses converts the review file's responses to their wire form.
+// Only local responses are sent: a web response came from crit-web and is
+// already there.
+func ShareResponses(responses []session.Response) []ShareResponse {
+	var out []ShareResponse
+	for _, r := range responses {
+		if r.Origin == session.ResponseOriginWeb {
+			continue
+		}
+		out = append(out, ShareResponse{
+			ExternalID:         r.ID,
+			ReviewRound:        r.ReviewRound,
+			State:              r.State,
+			Body:               r.Body,
+			Author:             r.Author,
+			SubmittedAt:        r.SubmittedAt,
+			CommentExternalIDs: r.CommentIDs,
+		})
+	}
+	return out
+}
+
+// AddResponses sets the optional top-level "responses" key of a share or
+// upsert payload. It is left out when there are none, so the payload stays
+// what older crit-web servers have always received; servers that do not know
+// the key ignore it.
+func AddResponses(payload map[string]any, responses []session.Response) {
+	if wire := ShareResponses(responses); len(wire) > 0 {
+		payload["responses"] = wire
+	}
+}
+
+// LoadResponses returns the responses stored in the review file at critPath,
+// or nil when it cannot be read.
+func LoadResponses(critPath string) []session.Response {
+	cj, err := review.LoadCritJSON(critPath)
+	if err != nil {
+		return nil
+	}
+	return cj.Responses
 }
 
 // ShareFile is an alias for session.ShareFile.
@@ -313,7 +377,7 @@ func ShareReviewFilesWithCLIArgs(critPath string, files []ShareFile, filePaths [
 	// the comments are stored.
 	comments, reviewRound := LoadShareComments(critPath, files, filePaths, filePaths, fallbackAuthor, reviewType)
 
-	url, deleteToken, err := shareFilesToWeb(files, comments, svcURL, reviewRound, authToken, cliArgs, org, visibility, reviewType, repoName)
+	url, deleteToken, err := shareFilesToWeb(files, comments, LoadResponses(critPath), svcURL, reviewRound, authToken, cliArgs, org, visibility, reviewType, repoName)
 	if err != nil {
 		return ShareReviewFilesResult{}, err
 	}
@@ -326,8 +390,9 @@ func ShareReviewFilesWithCLIArgs(critPath string, files []ShareFile, filePaths [
 }
 
 // shareFilesToWeb uploads files to a crit-web instance and returns the share URL and delete token.
-func shareFilesToWeb(files []ShareFile, comments []ShareComment, shareURL string, reviewRound int, authToken string, cliArgs []string, org, visibility, reviewType, repoName string) (string, string, error) {
+func shareFilesToWeb(files []ShareFile, comments []ShareComment, responses []session.Response, shareURL string, reviewRound int, authToken string, cliArgs []string, org, visibility, reviewType, repoName string) (string, string, error) {
 	payload := BuildSharePayload(files, comments, reviewRound, cliArgs, org, visibility, reviewType, repoName)
+	AddResponses(payload, responses)
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return "", "", fmt.Errorf("marshaling payload: %w", err)
@@ -842,7 +907,7 @@ type upsertResult struct {
 func upsertShareToWeb(cfg session.CritJSON, files []ShareFile, comments []ShareComment, authToken, repoName string) (upsertResult, error) {
 	result := upsertResult{URL: cfg.ShareURL, ReviewRound: cfg.ReviewRound}
 
-	currentHash := computeShareHash(files, comments)
+	currentHash := computeShareHash(files, comments, cfg.Responses)
 	if currentHash == cfg.LastShareHash {
 		return result, nil // nothing changed
 	}
@@ -862,6 +927,7 @@ func upsertShareToWeb(cfg session.CritJSON, files []ShareFile, comments []ShareC
 	apiURL := strings.TrimRight(baseURL, "/") + "/api/reviews/" + token
 
 	payload := BuildUpsertPayload(files, comments, cfg.DeleteToken, cfg.ReviewRound, cfg.CliArgs, repoName)
+	AddResponses(payload, cfg.Responses)
 
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -1195,7 +1261,7 @@ func mergeRepliesIntoComment(c session.Comment, webReplies []WebReply) session.C
 // share before, so the old record is kept.
 func updateShareState(critPath string, files []ShareFile, comments []ShareComment, reviewRound int, commentsSent bool) error {
 	return updateReviewFile(critPath, func(cj *session.CritJSON) {
-		cj.LastShareHash = computeShareHash(files, comments)
+		cj.LastShareHash = computeShareHash(files, comments, cj.Responses)
 		if commentsSent {
 			cj.SharedLines = sharedLines(comments)
 		}

@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"maps"
 	"math"
 	"net/http"
 	"os"
@@ -196,6 +197,7 @@ func NewServer(session *Session, frontendFS embed.FS, shareURL string, proxyAuth
 	mux.HandleFunc("/api/share-url", s.withReady(s.handleShareURL))
 	mux.HandleFunc("/api/comments/merge", s.withReady(s.handleMergeComments))
 	mux.HandleFunc("/api/finish", s.withReady(s.handleFinish))
+	mux.HandleFunc("/api/responses", s.withReady(s.handleResponses))
 	mux.HandleFunc("/api/shutdown", s.handleShutdown)
 	mux.HandleFunc("/api/events", s.withReady(s.handleEvents))
 	mux.HandleFunc("/api/wait-for-event", s.withReady(s.handleWaitForEvent))
@@ -1375,7 +1377,9 @@ func (s *Server) handleSharePayload(w http.ResponseWriter, r *http.Request) {
 	comments, reviewRound := share.LoadCommentsForShare(critPath, filePaths, s.author)
 	cliArgs := share.LoadCliArgsFromReviewFile(critPath)
 	s.setRelaySharedLines(comments)
-	writeJSON(w, share.BuildSharePayload(files, comments, reviewRound, cliArgs, "", "", "", sess.ShareRepoName()))
+	payload := share.BuildSharePayload(files, comments, reviewRound, cliArgs, "", "", "", sess.ShareRepoName())
+	share.AddResponses(payload, sess.Responses())
+	writeJSON(w, payload)
 }
 
 // handlePreviewPayload returns the share payload for a preview session: it
@@ -1410,7 +1414,9 @@ func (s *Server) handlePreviewPayload(w http.ResponseWriter, r *http.Request) {
 	if reviewRound == 0 {
 		reviewRound = 1
 	}
-	writeJSON(w, share.BuildSharePayload(files, comments, reviewRound, s.shareCLIArgsForSession(sess), "", "", "preview", sess.ShareRepoName()))
+	payload := share.BuildSharePayload(files, comments, reviewRound, s.shareCLIArgsForSession(sess), "", "", "preview", sess.ShareRepoName())
+	share.AddResponses(payload, sess.Responses())
+	writeJSON(w, payload)
 }
 
 // handleUpsertPayload returns the JSON payload that would be PUT to
@@ -1445,7 +1451,9 @@ func (s *Server) handleUpsertPayload(w http.ResponseWriter, r *http.Request) {
 	cliArgs := s.shareCLIArgsForSession(sess)
 	deleteToken := sess.GetDeleteToken()
 	s.setRelaySharedLines(comments)
-	writeJSON(w, share.BuildUpsertPayload(files, comments, deleteToken, reviewRound, cliArgs, sess.ShareRepoName()))
+	payload := share.BuildUpsertPayload(files, comments, deleteToken, reviewRound, cliArgs, sess.ShareRepoName())
+	share.AddResponses(payload, sess.Responses())
+	writeJSON(w, payload)
 }
 
 // setRelaySharedLines remembers the comment lines of a payload handed to the
@@ -1586,6 +1594,7 @@ func (s *Server) reshareUpsertInputs(sess *Session, hostedURL, deleteToken strin
 		var onDisk CritJSON
 		if json.Unmarshal(data, &onDisk) == nil {
 			existingCfg.LastShareHash = onDisk.LastShareHash
+			existingCfg.Responses = onDisk.Responses
 			if onDisk.ReviewRound > 0 {
 				existingCfg.ReviewRound = onDisk.ReviewRound
 			}
@@ -2618,6 +2627,12 @@ func (s *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	req, err := decodeFinishRequest(r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
 	sess := s.session.Load()
 	// Synchronous, serialized flush before building the agent-facing payload.
 	// Bare WriteFiles races with the debounce timer (both call session.AtomicWriteFile
@@ -2632,14 +2647,16 @@ func (s *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 	unresolvedComments := sess.UnresolvedCommentCount()
 	stats := s.buildSessionStats(sess)
 
-	approved := unresolvedComments == 0
+	decision := req.decision(unresolvedComments)
+	approved := decision.approved()
+	finish, ok := s.renderFinishPrompt(w, sess, decision, stats)
+	if !ok {
+		return
+	}
+	response := s.recordFinishResponse(sess, decision)
 	comments := []comment.ListedComment{}
 	if unresolvedComments > 0 {
 		comments = listUnresolvedComments(sess)
-	}
-	finish, ok := s.renderFinishPrompt(w, sess, approved, stats)
-	if !ok {
-		return
 	}
 	nextCommand := session.NextRoundCommand(sess)
 	if !approved {
@@ -2649,52 +2666,56 @@ func (s *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 	// Run the configured command hook (if any) for this finish state. Hooks run
 	// synchronously after the review file is persisted so scripts can read
 	// $CRIT_REVIEW_PATH; failures/timeouts are logged and never block finish.
-	s.runFinishHooks(sess, approved, stats)
+	s.runFinishHooks(sess, decision, stats)
 
-	// Auto-close-after-approve delay travels with the finish payload so the
-	// browser does not need a second /api/config round-trip after approval.
-	// That round-trip races with stopDaemonOnApproval, which stops the daemon
-	// as soon as the approved finish response has been processed.
-	finishResp := map[string]any{
-		"status":       "finished",
-		"prompt":       finish.Prompt,
-		"approved":     approved,
-		"comments":     comments,
-		"next_command": nextCommand,
-		"stats":        stats,
-		"prompt_meta":  finish.Meta,
-	}
-	if ms, enabled := s.cfg.CloseOnApproveAfterMsEnabled(); enabled {
-		finishResp["close_on_approve_after_ms"] = ms
-	}
+	payload := s.finishPayload(finish, decision, response, comments, nextCommand, stats)
 	// The finish event below lets a waiting client stop the daemon at once, so
 	// the browser's response must be complete on the wire before it is sent.
+	finishResp := maps.Clone(payload)
+	finishResp["status"] = "finished"
 	writeJSONComplete(w, finishResp)
 
 	// Encode approved status into SSE event content as JSON so review-cycle
 	// clients can extract it without string matching on the prompt.
 	// Mirror the finish response so review-cycle consumers see the same fields.
-	eventDataMap := map[string]any{
-		"prompt":       finish.Prompt,
-		"approved":     approved,
-		"stats":        stats,
-		"comments":     comments,
-		"next_command": nextCommand,
-		"prompt_meta":  finish.Meta,
-	}
-	if ms, enabled := s.cfg.CloseOnApproveAfterMsEnabled(); enabled {
-		eventDataMap["close_on_approve_after_ms"] = ms
-	}
-	eventData, _ := json.Marshal(eventDataMap)
+	eventData, _ := json.Marshal(payload)
 	sess.Notify(SSEEvent{
 		Type:    "finish",
 		Content: string(eventData),
 	})
 
+	s.afterFinish(sess, approved, newComments, unresolvedComments)
+}
+
+// finishPayload is the body shared by the /api/finish response and the
+// finish SSE event. The auto-close-after-approve delay travels with it so the
+// browser does not need a second /api/config round-trip after approval. That
+// round-trip races with stopDaemonOnApproval, which stops the daemon as soon
+// as the approved finish response has been processed.
+func (s *Server) finishPayload(finish prompt.FinishResult, decision finishDecision, response session.Response, comments []comment.ListedComment, nextCommand string, stats map[string]any) map[string]any {
+	payload := map[string]any{
+		"prompt":       finish.Prompt,
+		"approved":     decision.approved(),
+		"state":        decision.State,
+		"response":     response,
+		"comments":     comments,
+		"next_command": nextCommand,
+		"stats":        stats,
+		"prompt_meta":  finish.Meta,
+	}
+	if ms, enabled := s.cfg.CloseOnApproveAfterMsEnabled(); enabled {
+		payload["close_on_approve_after_ms"] = ms
+	}
+	return payload
+}
+
+// afterFinish updates the status line and records session stats once the
+// finish has been sent.
+func (s *Server) afterFinish(sess *Session, approved bool, newComments, unresolvedComments int) {
 	if s.status != nil {
 		round := sess.GetReviewRound()
 		s.status.RoundFinished(round, newComments, unresolvedComments > 0)
-		if unresolvedComments > 0 {
+		if !approved {
 			s.status.WaitingForAgent()
 		}
 	}
@@ -2703,7 +2724,6 @@ func (s *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 		recordSessionStats(sess, s.author, s.sessionStartedAt)
 		s.statsRecorded = true
 	}
-
 }
 
 // buildSessionStats returns duration/files/comments for the current session,
@@ -2856,6 +2876,8 @@ func (s *Server) handleReviewCycle(w http.ResponseWriter, r *http.Request) {
 				var finishData struct {
 					Prompt                string                  `json:"prompt"`
 					Approved              bool                    `json:"approved"`
+					State                 string                  `json:"state"`
+					Response              *session.Response       `json:"response"`
 					Stats                 map[string]any          `json:"stats"`
 					Comments              []comment.ListedComment `json:"comments"`
 					PromptMeta            *prompt.Meta            `json:"prompt_meta"`
@@ -2871,6 +2893,8 @@ func (s *Server) handleReviewCycle(w http.ResponseWriter, r *http.Request) {
 					"status":       "finished",
 					"prompt":       finishData.Prompt,
 					"approved":     finishData.Approved,
+					"state":        finishData.State,
+					"response":     finishData.Response,
 					"comments":     finishData.Comments,
 					"stats":        finishData.Stats,
 					"next_command": nextCommand,

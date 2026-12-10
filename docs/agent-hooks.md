@@ -23,7 +23,7 @@ Command hooks are **opt-in and not used by default** - Crit runs zero command ho
 | `on_finish_unresolved:diff` | Unresolved finish - branch / PR / range review |
 | `on_finish_unresolved:live` | Unresolved finish - live URL review |
 | `on_finish_unresolved:preview` | Unresolved finish - static HTML preview |
-| `on_finish_approved` | Approve with zero unresolved comments (fallback) |
+| `on_finish_approved` | The reviewer chose Approve, with or without open comments (fallback) |
 | `on_finish_approved:files` / `:diff` / `:live` / `:preview` | Mode-specific approve hooks |
 
 Resolution order for e.g. `on_finish_unresolved` in a PR review:
@@ -109,6 +109,8 @@ All `CRIT_*` env vars are strings (shell env vars can only carry strings). Numer
 | `CRIT_SESSION_KEY` | Daemon session key |
 | `CRIT_MODE` | `files`, `diff`, `live`, or `preview` |
 | `CRIT_APPROVED` | `true` or `false` |
+| `CRIT_STATE` | `commented`, `approved` or `changes_requested` |
+| `CRIT_SUMMARY` | The reviewer's optional summary |
 | `CRIT_UNRESOLVED_COUNT` | Open comments at finish time |
 | `CRIT_TOTAL_COUNT` | Total comments in the session |
 | `CRIT_FILES_WITH_COMMENTS` | Newline-joined repo-relative paths with unresolved comments |

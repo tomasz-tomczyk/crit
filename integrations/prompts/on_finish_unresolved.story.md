@@ -1,4 +1,6 @@
-{{if eq .unresolved_count 1}}The story-mode review finished with 1 unresolved comment.{{else}}The story-mode review finished with {{.unresolved_count}} unresolved comments.{{end}}
+{{if eq .unresolved_count 1}}The story-mode review finished with 1 unresolved comment.{{else}}The story-mode review finished with {{.unresolved_count}} unresolved comments.{{end}}{{if eq .state "changes_requested"}} The reviewer requested changes.{{end}}{{if .summary}}
+
+Reviewer summary: {{.summary}}{{end}}
 
 Story mode is an editorial view over the underlying diff. Address the comments against the actual source files. Do not edit, regenerate, or patch the saved story JSON unless the user explicitly asks for that.
 

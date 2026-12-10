@@ -510,6 +510,10 @@ type Session struct {
 
 	reviewComments []Comment
 
+	// responses holds the finished-review records from review.json, oldest
+	// first (local Finish and, after a pull, crit-web). Read/write under s.mu.
+	responses []Response
+
 	// story is the loaded narrative from review.json (nil unless `crit story`
 	// ingested one). Read/write under s.mu; surfaced via GetSessionInfo.
 	story *Story
@@ -681,6 +685,12 @@ type CritJSON struct {
 	// buildCritJSON): as long as the field exists here, an externally-set story
 	// survives the debounced writes.
 	Story *Story `json:"story,omitempty"`
+
+	// Responses lists every finished review, oldest first: the state the
+	// reviewer chose, an optional summary and the comments of that round.
+	// Absent in review files written before responses existed; those load as
+	// an empty list.
+	Responses []Response `json:"responses,omitempty"`
 }
 
 // RemoteDeletesFor returns one provider's pending delete operations.
@@ -2918,6 +2928,9 @@ func (s *Session) loadCritJSONLocked() {
 
 	// Restore the story (nil if none), so GetSessionInfo can surface it.
 	s.story = cj.Story
+
+	// Restore finished-review responses.
+	s.responses = append([]Response(nil), cj.Responses...)
 
 	// Restore pending DELETE intents so they survive across daemon restarts.
 	s.pendingRemoteDeletes = append([]RemoteRef(nil), cj.PendingRemoteDeletes...)
