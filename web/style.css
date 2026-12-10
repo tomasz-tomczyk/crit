@@ -4247,7 +4247,7 @@ html[data-theme="light"] .updates-agent-icon-light { display: block !important; 
 @media (max-width: 600px) {
   .toc, #tocToggle { display: none !important; }
   .comments-panel, .pr-panel { display: none !important; }
-  .header { padding: 10px 14px; }
+  .header { padding: 10px 8px; }
   .header-context { display: none; }
   .base-branch-picker { display: none; }
   .file-tree-panel { display: none; }
@@ -7782,6 +7782,24 @@ button.file-header-chevron:focus-visible { outline: 2px solid var(--crit-brand);
 }
 
 @media (max-width: 768px) {
+  /* The split Finish control is wider than the old lone button: tighten the
+     header so it fits a 375px screen. If it still doesn't fit, the viewed
+     count wraps first (its large flex-shrink takes nearly all the
+     shrinking), then the Finish label truncates rather than widen the
+     page. */
+  .header-left { gap: 6px; }
+  .header-right { gap: 6px; min-width: 0; }
+  .header-right .viewed-count { flex-shrink: 10000; }
+  .crit-response-control { min-width: 0; }
+  .crit-response-control #finishBtn {
+    min-width: 44px;
+    padding-left: 8px;
+    padding-right: 8px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   /* Bottom sheet on phones. */
   .crit-response-dialog {
     width: 100%;
