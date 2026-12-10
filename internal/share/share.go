@@ -711,27 +711,36 @@ type WebComment struct {
 // buildLocalFingerprintIndex returns both the fingerprint set and a map from
 // fingerprint to local comment ID. The ID map lets callers look up the local
 // comment when a web comment matches by fingerprint (so replies can be merged
-// instead of dropped).
+// instead of dropped). It also maps webIDKey(c.WebID) to the local ID for
+// comments pulled from crit-web.
 func buildLocalFingerprintIndex(cj session.CritJSON) (map[string]bool, map[string]string) {
 	fps := make(map[string]bool)
 	ids := make(map[string]string)
+	add := func(key string, c session.Comment) {
+		fps[key] = true
+		if c.ID == "" {
+			return
+		}
+		ids[key] = c.ID
+		if c.WebID != "" {
+			ids[webIDKey(c.WebID)] = c.ID
+		}
+	}
 	for path, f := range cj.Files {
 		for _, c := range f.Comments {
-			key := fmt.Sprintf("%s|%s|%d|%d", c.Body, path, c.StartLine, c.EndLine)
-			fps[key] = true
-			if c.ID != "" {
-				ids[key] = c.ID
-			}
+			add(fmt.Sprintf("%s|%s|%d|%d", c.Body, path, c.StartLine, c.EndLine), c)
 		}
 	}
 	for _, c := range cj.ReviewComments {
-		key := c.Body + "||0|0"
-		fps[key] = true
-		if c.ID != "" {
-			ids[key] = c.ID
-		}
+		add(c.Body+"||0|0", c)
 	}
 	return fps, ids
+}
+
+// webIDKey is the localFingerprintIDs key for a comment's crit-web id. The
+// NUL byte keeps it apart from body fingerprint keys.
+func webIDKey(webID string) string {
+	return "web_id\x00" + webID
 }
 
 // fetchWebCommentsResult holds both new comments and reply updates for existing ones.
@@ -914,6 +923,14 @@ func dropDuplicateWebComment(
 	if wc.ExternalID != "" && localIDs[wc.ExternalID] {
 		if len(wc.Replies) > 0 {
 			updates[wc.ExternalID] = wc.Replies
+		}
+		return true
+	}
+	// A comment pulled before keeps its crit-web id, and crit-web keeps the
+	// row when a re-share names it by web_id, so its external_id stays empty.
+	if localID, ok := localFingerprintIDs[webIDKey(wc.ID)]; ok && wc.ID != "" {
+		if len(wc.Replies) > 0 {
+			updates[localID] = wc.Replies
 		}
 		return true
 	}
