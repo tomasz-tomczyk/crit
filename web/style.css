@@ -7599,3 +7599,203 @@ button.file-header-chevron:focus-visible { outline: 2px solid var(--crit-brand);
   border: 1px solid var(--crit-border);
   border-radius: var(--crit-r-sm);
 }
+
+/* ===== Finish dialog, response history, bot badge =====
+   Markup shared with crit-web's review page (crit-response-* and
+   crit-author-badge classes). */
+
+/* Split control: the one-click Finish button plus a toggle that opens the
+   Finish dialog with an explicit state and summary. */
+.crit-response-control {
+  display: inline-flex;
+  align-items: stretch;
+}
+.crit-response-control #finishBtn {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.crit-response-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  margin-left: 1px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.crit-response-toggle:focus-visible { box-shadow: var(--crit-focus); }
+.crit-response-toggle:disabled { cursor: default; opacity: 0.6; }
+
+.crit-response-dialog {
+  margin: auto;
+  padding: 0;
+  width: 90vw;
+  max-width: 440px;
+  background: var(--crit-bg-card);
+  color: var(--crit-editor-fg);
+  border: 1px solid var(--crit-border);
+  border-radius: var(--crit-r-md);
+  box-shadow: var(--crit-shadow);
+}
+.crit-response-dialog::backdrop { background: var(--crit-overlay-bg); }
+.crit-response-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+}
+.crit-response-heading {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--crit-editor-fg);
+}
+.crit-response-summary-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--crit-editor-fg-secondary);
+}
+.crit-response-optional { font-weight: 400; color: var(--crit-editor-fg-muted); }
+.crit-response-summary {
+  width: 100%;
+  min-height: 80px;
+  resize: vertical;
+  padding: 8px 10px;
+  font-family: var(--crit-font-body);
+  font-size: 13px;
+  color: var(--crit-editor-fg);
+  background: var(--crit-editor-bg);
+  border: 1px solid var(--crit-border);
+  border-radius: var(--crit-r-sm);
+}
+.crit-response-summary:focus-visible { outline: none; box-shadow: var(--crit-focus); }
+.crit-response-states {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.crit-response-states-legend {
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--crit-editor-fg-secondary);
+}
+.crit-response-state {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--crit-r-sm);
+  cursor: pointer;
+}
+.crit-response-state:hover { background: var(--crit-editor-bg-hover); }
+.crit-response-state:has(input:checked) { background: var(--crit-brand-subtle); }
+.crit-response-state input { margin-top: 3px; accent-color: var(--crit-brand); }
+.crit-response-state input:focus-visible { box-shadow: var(--crit-focus); }
+.crit-response-state-text { display: flex; flex-direction: column; gap: 2px; }
+.crit-response-state-label { font-size: 13px; font-weight: 600; }
+.crit-response-state-hint { font-size: 12px; color: var(--crit-editor-fg-muted); }
+.crit-response-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Response history at the top of the comments panel. */
+.crit-response-history {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--crit-border);
+  flex-shrink: 0;
+  max-height: 30vh;
+  overflow-y: auto;
+}
+.crit-response-history[hidden] { display: none; }
+.crit-response-history-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--crit-editor-fg-secondary);
+}
+.crit-response-history-count {
+  font-family: var(--crit-font-mono);
+  font-weight: 500;
+  color: var(--crit-editor-fg-muted);
+}
+.crit-response-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.crit-response-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--crit-editor-fg);
+}
+.crit-response-state-badge {
+  padding: 1px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid currentcolor;
+  border-radius: 10px;
+  white-space: nowrap;
+}
+.crit-response-state-badge--approved { color: var(--crit-green); }
+.crit-response-state-badge--changes_requested { color: var(--crit-red); }
+.crit-response-state-badge--commented { color: var(--crit-editor-fg-muted); }
+.crit-response-origin,
+.crit-response-time {
+  font-size: 11px;
+  color: var(--crit-editor-fg-muted);
+}
+.crit-response-body {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--crit-editor-fg-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* "bot" next to a service account's name (comments pulled from crit-web). */
+.crit-author-badge--bot {
+  padding: 0 5px;
+  font-family: var(--crit-font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--crit-editor-fg-secondary);
+  background: var(--crit-editor-bg-elevated);
+  border: 1px solid var(--crit-border);
+  border-radius: var(--crit-r-sm);
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  /* Bottom sheet on phones. */
+  .crit-response-dialog {
+    width: 100%;
+    max-width: none;
+    margin: auto 0 0;
+    border-radius: var(--crit-r-md) var(--crit-r-md) 0 0;
+  }
+  .crit-response-summary { font-size: 16px; }
+  .crit-response-history { max-height: 25vh; }
+}
+
+@media (pointer: coarse) {
+  .crit-response-toggle { min-width: 44px; min-height: 44px; }
+  .crit-response-state { min-height: 44px; align-items: center; }
+  .crit-response-state input { margin-top: 0; }
+  .crit-response-actions .btn { min-height: 44px; }
+}

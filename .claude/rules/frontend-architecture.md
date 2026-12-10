@@ -43,6 +43,7 @@ All custom JS uses the IIFE + dual-export pattern:
 | `crit-comment-form.js` | `window.crit.commentForm` | Shared comment form creation |
 | `crit-comment-card.js` | `window.crit.commentCard` | Comment card rendering + reply threading |
 | `crit-comment-card-helpers.js` | `window.crit.commentCardHelpers` | Author colors, timestamps, markdown rendering |
+| `crit-response.js` | `window.crit.response` | Finish dialog (Comment / Approve / Request changes + summary) and the response history list |
 | `crit-settings-overlay.js` | `window.crit.settingsOverlay` | Settings dialog lifecycle |
 | `crit-settings-panes.js` | `window.crit.settingsPanes` | Settings tab content, Comment templates tab, template shortcuts in Shortcuts |
 

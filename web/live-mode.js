@@ -1050,11 +1050,14 @@
     }
   }
 
-  async function doFinishReview() {
+  // response is the Finish dialog's {state, body}; the one-click button
+  // omits it and the server infers the state.
+  async function doFinishReview(response) {
     // Delegates DOM/clipboard/animation logic to crit.shared.runFinishReview;
     // this wrapper supplies the live-mode dedup flag and uiState wiring.
     return await shared.runFinishReview({
       dedup: finishInFlight,
+      response: response,
       checkConsent: function () { return state.promptChecks.confirmTrust(); },
       onApproved: function () { setUIState('waiting'); },
       onWaiting: function () { setUIState('waiting'); },
@@ -1110,6 +1113,20 @@
       }
       doFinishReview();
     });
+
+    if (window.crit.response) {
+      window.crit.response.init({
+        getUnresolvedCount: function () {
+          var n = 0;
+          (state.comments || []).forEach(function (c) { if (c && !c.resolved) n++; });
+          return n;
+        },
+        onSubmit: function (response) {
+          if (state.uiState !== 'reviewing') return;
+          doFinishReview(response);
+        },
+      });
+    }
 
     var back = document.getElementById('backToEditing');
     if (back) back.addEventListener('click', function () { setUIState('reviewing'); });

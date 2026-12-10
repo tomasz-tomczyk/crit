@@ -535,6 +535,9 @@
   //   onWaiting()        — called after a non-approved finish (caller flips uiState).
   //   onApproved(prompt) — called after an approved finish. Receives the prompt string.
   //   onError(err)       — error surfacer (caller decides toast vs. console). Default: console.error.
+  //   response           — optional {state, body} from the Finish dialog. Sent
+  //                        as the JSON body; without it the server infers the
+  //                        state (approved when nothing is open).
   //   dedup              — optional inflight flag (window.crit.live.inflight.makeInFlightFlag()).
   //                        If provided and busy, the call is a no-op (returns null).
   //
@@ -553,7 +556,12 @@
         if (!consentOk) return null;
       }
       if (serverStopped) return null;
-      var resp = await fetch('/api/finish', { method: 'POST' });
+      var init = { method: 'POST' };
+      if (o.response && o.response.state) {
+        init.headers = { 'Content-Type': 'application/json' };
+        init.body = JSON.stringify({ state: o.response.state, body: o.response.body || '' });
+      }
+      var resp = await fetch('/api/finish', init);
       if (!resp.ok) {
         if (resp.status === 422) {
           var problem = await resp.json();
@@ -596,7 +604,12 @@
           spawnConfetti(dialog.querySelector('.waiting-header'));
         }
       }
-      if (headingEl) headingEl.textContent = approved ? 'Approved' : 'Review Complete';
+      if (headingEl) {
+        var heading = approved ? 'Approved' : 'Review Complete';
+        var responseApi = typeof window !== 'undefined' && window.crit && window.crit.response;
+        if (responseApi) heading = responseApi.finishHeading(data.state, approved);
+        headingEl.textContent = heading;
+      }
       // A countdown from a previous approval must not survive into this
       // finish: on the non-approved path nothing else would stop it, and the
       // message line we're about to rewrite is the countdown's own output.
