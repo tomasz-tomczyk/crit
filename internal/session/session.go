@@ -87,7 +87,10 @@ type Reply struct {
 	// AuthorType is crit-web's author kind for a pulled reply ("user",
 	// "identity" or "service_account"). Empty for local replies.
 	AuthorType string `json:"author_type,omitempty"`
-	CreatedAt  string `json:"created_at"`
+	// WebID is crit-web's id for a reply pulled from it; a share sends it
+	// back so crit-web finds the stored reply.
+	WebID     string `json:"web_id,omitempty"`
+	CreatedAt string `json:"created_at"`
 	// ReviewRound is the review round during which this reply was authored.
 	// Used by the per-round timeline to scope reply visibility independently
 	// of the parent comment. Legacy replies (no field set) are treated as
@@ -162,7 +165,8 @@ type Comment struct {
 	AuthorType string `json:"author_type,omitempty"`
 	Scope      string `json:"scope,omitempty"`
 	// WebID is crit-web's id for a comment pulled from it. A web response
-	// lists its comments by these ids.
+	// lists its comments by these ids, and a share sends it back so crit-web
+	// finds the stored comment.
 	WebID     string `json:"web_id,omitempty"`
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`

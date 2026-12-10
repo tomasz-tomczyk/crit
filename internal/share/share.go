@@ -173,6 +173,9 @@ type ShareReply struct {
 	UserID     string `json:"user_id,omitempty"`
 	ExternalID string `json:"external_id,omitempty"`
 	GitHubID   int64  `json:"github_id,omitempty"`
+	// WebID is crit-web's id for a reply that came from crit-web (see
+	// ShareComment.WebID).
+	WebID string `json:"web_id,omitempty"`
 }
 
 // ShareComment represents a comment to include in the shared review.
@@ -203,6 +206,11 @@ type ShareComment struct {
 	Resolved    bool               `json:"resolved,omitempty"`
 	GitHubID    int64              `json:"github_id,omitempty"`
 	DOMAnchor   *session.DOMAnchor `json:"dom_anchor,omitempty"`
+	// WebID is crit-web's id for a comment that came from crit-web. Its
+	// external_id is crit's local id, which crit-web never stored, so a
+	// re-share names the stored comment by this id and crit-web can keep its
+	// author and response. Older crit-web ignores the key.
+	WebID string `json:"web_id,omitempty"`
 }
 
 // shareFileEntries serializes ShareFile values into the JSON-friendly maps
@@ -578,6 +586,7 @@ func commentToShareComment(c session.Comment, filePath, scope, fallbackAuthor, c
 		GitHubID:    c.GitHubID,
 		DOMAnchor:   c.DOMAnchor,
 		QuoteOffset: c.QuoteOffset,
+		WebID:       c.WebID,
 	}
 	if includeResolved {
 		sc.Resolved = c.Resolved
@@ -598,6 +607,7 @@ func commentToShareComment(c session.Comment, filePath, scope, fallbackAuthor, c
 			Author:   ra,
 			UserID:   r.UserID,
 			GitHubID: r.GitHubID,
+			WebID:    r.WebID,
 		}
 		if setExternalID {
 			sr.ExternalID = r.ID
@@ -656,6 +666,8 @@ func loadCommentsFromCritJSON(critPath string, filePaths []string, includeResolv
 
 // WebReply is the shape of a reply nested inside a WebComment.
 type WebReply struct {
+	// ID is crit-web's id for the reply.
+	ID                string `json:"id,omitempty"`
 	Body              string `json:"body"`
 	AuthorDisplayName string `json:"author_display_name"`
 	UserID            string `json:"user_id"`
@@ -1165,6 +1177,7 @@ func mergeWebCommentsInto(cj *session.CritJSON, newComments []WebComment, replyU
 				Author:     wr.AuthorDisplayName,
 				UserID:     wr.UserID,
 				AuthorType: wr.AuthorType,
+				WebID:      wr.ID,
 			})
 		}
 		c := session.StampWithFocus(session.Comment{
@@ -1283,6 +1296,7 @@ func mergeRepliesIntoComment(c session.Comment, webReplies []WebReply) session.C
 			Author:     wr.AuthorDisplayName,
 			UserID:     wr.UserID,
 			AuthorType: wr.AuthorType,
+			WebID:      wr.ID,
 		})
 	}
 	return c
