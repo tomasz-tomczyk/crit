@@ -140,6 +140,7 @@ Templates receive these variables (snake_case in templates):
 | `{{.mode}}` | `files`, `diff`, `live`, or `preview` |
 | `{{.state}}` | The reviewer's response: `commented`, `approved` or `changes_requested`. Finish without a choice (older clients, the one-click button) is `approved` when no comment is open, else `commented` |
 | `{{.summary}}` | The reviewer's optional summary, empty when none |
+| `{{.responder}}` | Who responded on crit-web when a crit-web response ended the wait (`crit fetch --wait`, `crit share --wait`, or a waiting daemon), e.g. `Ana` or `deploy-bot (service account)`; empty for a local Finish |
 | `{{.unresolved_count}}` | Open comments at finish time. On approve this can be above zero: the stock approve template then says "Approved with comments: make these last changes, then you're done. Don't start another review round." |
 | `{{.total_count}}` | Total comments in the session |
 | `{{.files_with_comments}}` | List of file paths with unresolved comments |

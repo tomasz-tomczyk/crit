@@ -111,6 +111,7 @@ All `CRIT_*` env vars are strings (shell env vars can only carry strings). Numer
 | `CRIT_APPROVED` | `true` or `false` |
 | `CRIT_STATE` | `commented`, `approved` or `changes_requested` |
 | `CRIT_SUMMARY` | The reviewer's optional summary |
+| `CRIT_RESPONDER` | Who responded on crit-web when a crit-web response finished the round; empty for a local Finish |
 | `CRIT_UNRESOLVED_COUNT` | Open comments at finish time |
 | `CRIT_TOTAL_COUNT` | Total comments in the session |
 | `CRIT_FILES_WITH_COMMENTS` | Newline-joined repo-relative paths with unresolved comments |

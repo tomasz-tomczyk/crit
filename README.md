@@ -209,6 +209,20 @@ crit share plan.md --org acme --visibility unlisted  # org share with explicit v
 crit unpublish                        # remove the shared review
 ```
 
+#### Wait for a reviewer on crit-web
+
+An agent can hand a review to someone who is not at this machine and wait for their answer:
+
+```bash
+crit share --wait plan.md                                # share, then wait for a response
+crit fetch --wait                                        # wait on a review you already shared
+crit fetch --wait --until approved,changes_requested --timeout 2h
+```
+
+The command returns when someone other than you submits a response on crit-web (Comment, Approve or Request changes) in the current round. It then pulls their comments and response into the review file and prints what a local Finish prints: `approved: true|false` on stderr and the finish prompt on stdout, naming who responded. `--until` limits the states that end the wait, and `--timeout` gives up after a duration and exits non-zero. With `--wait`, `crit share` prints the URL on stderr so stdout holds only the prompt. It polls crit-web every 3 seconds and backs off when rate limited. It needs crit-web v0.12.0 or newer; an older instance fails at once. `crit fetch` (with or without `--wait`) also pulls responses, and the review page's response history shows them.
+
+A daemon that is waiting for you to finish a shared review (`crit` blocking in the terminal) also watches crit-web: a response there ends the round the same way, so you can finish from either side.
+
 When sharing under an org, visibility defaults to `organization` (members only). Override with `--visibility` (`organization`, `unlisted`, or `public`). The browser UI shows an org picker when you're signed in and belong to an organization.
 
 Sharing uses [crit.md](https://crit.md) when no sharing key exists. To use several deployments, configure global `share_targets`; the browser asks for a destination and each review stays bound to its first destination:
