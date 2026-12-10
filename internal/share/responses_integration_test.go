@@ -25,7 +25,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -442,26 +441,28 @@ func (e *responsesEnv) localFinish(state, body string, comments ...string) (stdo
 	return d.client.stdout.String(), d.client.stderr.String(), cj
 }
 
-// waitClientBlocked waits until the review client holds a connection to the
-// daemon, its POST /api/review-cycle. A Finish that lands before the client
-// subscribes is never delivered to it, and the daemon exposes no "a client
-// is waiting" signal, so this watches the socket and then allows the
-// request a moment to arrive.
+// waitClientBlocked waits until the review client's POST /api/review-cycle
+// is waiting on the daemon (review_clients in /api/health). A Finish that
+// lands before the client subscribes is never delivered to it.
 func waitClientBlocked(t *testing.T, d *shareDaemon) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		out, _ := exec.Command("lsof", "-a", "-p", strconv.Itoa(d.client.cmd.Process.Pid),
-			fmt.Sprintf("-iTCP:%d", d.entry.Port), "-sTCP:ESTABLISHED", "-t").Output()
-		if len(bytes.TrimSpace(out)) > 0 {
-			break
+		var health struct {
+			ReviewClients int `json:"review_clients"`
+		}
+		if resp, err := http.Get(d.url("/api/health")); err == nil {
+			_ = json.NewDecoder(resp.Body).Decode(&health)
+			resp.Body.Close()
+		}
+		if health.ReviewClients > 0 {
+			return
 		}
 		if time.Now().After(deadline) || d.client.exited() {
-			t.Fatalf("review client never connected to the daemon\n%s", d.client.output())
+			t.Fatalf("review client never started waiting on the daemon\n%s", d.client.output())
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	time.Sleep(500 * time.Millisecond)
 }
 
 // --- crit-web helpers -----------------------------------------------------
@@ -572,16 +573,11 @@ func responseSummary(r WebResponse) string {
 }
 
 // checkReshareKeptWebComments checks, after the sharer pulled a reviewer's
-// response and re-shared, that crit-web still links the response to the
-// reviewer's comments and still attributes them to the reviewer.
-//
-// Known issue, reported to crit-web: a person's re-share re-creates
-// web-authored comments. The payload names a pulled comment by crit's local
-// id ("web-N"); crit-web's replace_comments matches stored rows only by
-// their own external_id, which is NULL for a comment written on the web.
-// The new row has no user_id (author_type "identity") and no response_id.
-// The subtest skips with the details while that is so, and passes once
-// fixed.
+// response and re-shared, that crit-web kept the reviewer's comments: the
+// response still lists the same comment ids, and each of them still exists
+// and still belongs to the reviewer. crit sends a pulled comment's crit-web
+// id as web_id so crit-web can find the stored row; without it crit-web
+// re-created the comment with no user_id and no response link.
 func checkReshareKeptWebComments(t *testing.T, baseURL, token string, before WebResponse, reviewerID string) {
 	t.Helper()
 	t.Run("re-share keeps the reviewer's comments", func(t *testing.T) {
@@ -591,18 +587,22 @@ func checkReshareKeptWebComments(t *testing.T, baseURL, token string, before Web
 				after = r
 			}
 		}
-		var problems []string
 		if fmt.Sprint(after.CommentIDs) != fmt.Sprint(before.CommentIDs) {
-			problems = append(problems, fmt.Sprintf("response comment_ids %v → %v", before.CommentIDs, after.CommentIDs))
+			t.Errorf("response comment_ids %v → %v", before.CommentIDs, after.CommentIDs)
 		}
+		byID := map[string]webComment{}
 		for _, c := range commentsFromAPI(t, baseURL, token) {
-			if c.ExternalID != "" && strings.HasPrefix(c.ExternalID, "web-") && c.UserID != reviewerID {
-				problems = append(problems, fmt.Sprintf("comment %q re-created as %s (author_type %s, user_id %q)",
-					c.Body, c.ExternalID, c.AuthorType, c.UserID))
-			}
+			byID[c.ID] = c
 		}
-		if len(problems) > 0 {
-			t.Skipf("known crit-web issue, a person's re-share re-creates web-authored comments: %s", strings.Join(problems, "; "))
+		for _, id := range before.CommentIDs {
+			c, ok := byID[id]
+			if !ok {
+				t.Errorf("reviewer comment %s is gone after the re-share", id)
+				continue
+			}
+			if c.UserID != reviewerID || c.AuthorType != "user" {
+				t.Errorf("comment %q: user_id %q, author_type %q; want %q, user", c.Body, c.UserID, c.AuthorType, reviewerID)
+			}
 		}
 	})
 }
@@ -898,7 +898,7 @@ func TestShareSyncResponses_ShareUploadsResponsesOnce(t *testing.T) {
 	e.mustRun(e.shareArgs()...) // unchanged: no-op
 	e.writePlan(responsesPlan + "Step 4: follow up\n")
 	e.mustRun(e.shareArgs()...) // changed: upsert
-	if round := webStatus(t, e.baseURL, token, "").ReviewRound; round != 2 {
+	if round := reviewRoundFromAPI(t, e.baseURL, token); round != 2 {
 		t.Errorf("review_round = %d after a changed re-share, want 2", round)
 	}
 	again := webResponses(t, e.baseURL, token, "")
@@ -1352,14 +1352,20 @@ func TestShareSyncResponses_OldCLINewWeb(t *testing.T) {
 	old.writePlan(responsesPlan + "Step 4: old CLI round 2\n")
 	old.mustRun(old.shareArgs()...)
 	old.mustRun(old.shareArgs()...)
-	if round := webStatus(t, baseURL, token, "").ReviewRound; round != 2 {
+	if round := reviewRoundFromAPI(t, baseURL, token); round != 2 {
 		t.Errorf("review_round = %d, want 2", round)
 	}
 	after := webResponses(t, baseURL, token, "")
 	if len(after) != 1 || responseSummary(after[0]) != responseSummary(before[0]) {
 		t.Errorf("web responses changed after the old CLI re-shared:\nbefore %+v\nafter  %+v", before, after)
 	}
-	checkReshareKeptWebComments(t, baseURL, token, before[0], reviewer.id)
+	t.Run("re-share keeps the reviewer's comments", func(t *testing.T) {
+		// The old CLI pulls the reviewer's comment and sends it back with
+		// only its local id: it predates web_id, so crit-web cannot find the
+		// stored comment and re-creates it. The new CLI is checked in
+		// TestShareSyncResponses_FetchWebResponses.
+		t.Skip("old CLI sends no web_id; crit-web re-creates the reviewer's comment")
+	})
 	for _, viewer := range []human{sharer, reviewer} {
 		for _, c := range webCommentsAs(t, baseURL, token, viewer.token) {
 			if c.Pending {
