@@ -219,6 +219,7 @@
       var who = document.createElement('span');
       who.textContent = c.author || '';
       meta.appendChild(who);
+      if (window.crit.commentCard) window.crit.commentCard.appendBotBadge(meta, c);
       if (c.resolved) {
         var resolvedTag = document.createElement('span');
         resolvedTag.style.color = 'var(--crit-green)';

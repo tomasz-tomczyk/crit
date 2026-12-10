@@ -80,6 +80,7 @@
           a.className = 'comment-author-badge author-color-' + authorColorIndex(r.author);
           a.textContent = '@' + r.author;
           meta.appendChild(a);
+          if (window.crit.commentCard) window.crit.commentCard.appendBotBadge(meta, r);
         }
         var ts = formatTime(r.created_at);
         if (ts) {

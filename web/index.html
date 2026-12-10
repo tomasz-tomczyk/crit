@@ -136,7 +136,12 @@
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11" stroke-linecap="round"/></svg>
     </button>
     <button class="btn" id="shareBtn" style="display:none">Share</button>
-    <button class="btn btn-primary" id="finishBtn">Approve</button>
+    <div class="crit-response-control" id="responseControl">
+      <button class="btn btn-primary" id="finishBtn">Approve</button>
+      <button type="button" class="btn btn-primary crit-response-toggle" id="responseToggle" aria-haspopup="dialog" aria-controls="responseDialog" aria-expanded="false" aria-label="Finish review with Comment, Approve or Request changes" title="Comment, Approve or Request changes">
+        <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M4.427 7.427l3.396 3.396a.25.25 0 0 0 .354 0l3.396-3.396A.25.25 0 0 0 11.396 7H4.604a.25.25 0 0 0-.177.427z"/></svg>
+      </button>
+    </div>
   </div>
 </div>
 
@@ -227,12 +232,52 @@
         <button type="button" class="comments-panel-expand-all" id="commentsPanelExpandAll" aria-pressed="false">Expand all</button>
       </div>
     </div>
+    <section class="crit-response-history" id="responseHistory" aria-labelledby="responseHistoryHeading" hidden>
+      <h3 class="crit-response-history-heading" id="responseHistoryHeading">Responses <span class="crit-response-history-count">0</span></h3>
+      <ol class="crit-response-list"></ol>
+    </section>
     <div class="comments-panel-body" id="commentsPanelBody" aria-live="polite" aria-label="Comments list"></div>
   </div>
   <div class="pr-panel pr-panel-hidden" id="prPanel" aria-label="Pull request overview">
     <div class="pr-panel-body" id="prPanelBody"></div>
   </div>
 </div>
+
+<dialog class="crit-response-dialog" id="responseDialog" aria-labelledby="responseDialogHeading">
+  <form class="crit-response-form" id="responseForm">
+    <h2 class="crit-response-heading" id="responseDialogHeading">Finish review</h2>
+    <label class="crit-response-summary-label" for="responseSummary">Summary <span class="crit-response-optional">(optional)</span></label>
+    <textarea class="crit-response-summary" id="responseSummary" name="body" rows="4" placeholder="Leave a summary for the agent"></textarea>
+    <fieldset class="crit-response-states">
+      <legend class="crit-response-states-legend">Response</legend>
+      <label class="crit-response-state">
+        <input type="radio" name="state" value="commented">
+        <span class="crit-response-state-text">
+          <span class="crit-response-state-label">Comment</span>
+          <span class="crit-response-state-hint">Submit general feedback without explicit approval.</span>
+        </span>
+      </label>
+      <label class="crit-response-state">
+        <input type="radio" name="state" value="approved">
+        <span class="crit-response-state-text">
+          <span class="crit-response-state-label">Approve</span>
+          <span class="crit-response-state-hint">Give your approval. Open comments become last changes for the agent, with no new review round.</span>
+        </span>
+      </label>
+      <label class="crit-response-state">
+        <input type="radio" name="state" value="changes_requested">
+        <span class="crit-response-state-text">
+          <span class="crit-response-state-label">Request changes</span>
+          <span class="crit-response-state-hint">Feedback that must be addressed before approval.</span>
+        </span>
+      </label>
+    </fieldset>
+    <div class="crit-response-actions">
+      <button type="button" class="btn btn-sm" data-response-cancel>Cancel</button>
+      <button type="submit" class="btn btn-sm btn-primary" id="responseSubmit">Finish review</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog class="waiting-dialog finish-error-dialog" id="finishErrorDialog" aria-labelledby="finishErrorHeading" aria-describedby="finishErrorMessage">
   <h3 id="finishErrorHeading">Unable to finish review</h3>
@@ -404,6 +449,7 @@
         'crit-icons.js',
         'crit-comment-card-helpers.js',
         'crit-comment-card.js',
+        'crit-response.js',
         'crit-shortcuts.js',
         'crit-settings-panes.js',
         'crit-settings-overlay.js',
@@ -510,6 +556,8 @@
       var ch = document.createElement('script'); ch.src = 'crit-comment-card-helpers.js'; ch.async = false; document.body.appendChild(ch);
       // Shared comment-card renderer (used by app.js and live-mode). Must load before app.js.
       var cc = document.createElement('script'); cc.src = 'crit-comment-card.js'; cc.async = false; document.body.appendChild(cc);
+      // Finish dialog (Comment / Approve / Request changes) and response history. Must load before app.js.
+      var rs = document.createElement('script'); rs.src = 'crit-response.js'; rs.async = false; document.body.appendChild(rs);
       // Shared shortcut registry, persistence, and key normalization.
       var ks = document.createElement('script'); ks.src = 'crit-shortcuts.js'; ks.async = false; document.body.appendChild(ks);
       // Shared settings-overlay panes (Shortcuts + About). Must load before app.js.
