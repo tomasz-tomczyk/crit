@@ -103,3 +103,19 @@ func TestUpsertShareToWeb_SendsResponses(t *testing.T) {
 		t.Errorf("response = %v", r)
 	}
 }
+
+func TestMergeWebCommentsInto_KeepsAuthorType(t *testing.T) {
+	cj := session.CritJSON{Files: map[string]session.CritJSONFile{}}
+	mergeWebCommentsInto(&cj, []WebComment{{
+		Body: "from the bot", FilePath: "a.md", StartLine: 1, EndLine: 1,
+		AuthorDisplayName: "ci[bot]", AuthorType: "service_account",
+		Replies: []WebReply{{Body: "reply", AuthorDisplayName: "ci[bot]", AuthorType: "service_account"}},
+	}}, nil, nil)
+	comments := cj.Files["a.md"].Comments
+	if len(comments) != 1 || comments[0].AuthorType != "service_account" {
+		t.Fatalf("comments = %+v, want author_type kept", comments)
+	}
+	if len(comments[0].Replies) != 1 || comments[0].Replies[0].AuthorType != "service_account" {
+		t.Errorf("replies = %+v, want author_type kept", comments[0].Replies)
+	}
+}

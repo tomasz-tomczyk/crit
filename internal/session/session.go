@@ -80,11 +80,14 @@ func stampWithFocus(c Comment, f Focus) Comment { return StampWithFocus(c, f) }
 
 // Reply represents a single reply in a comment thread.
 type Reply struct {
-	ID        string `json:"id"`
-	Body      string `json:"body"`
-	Author    string `json:"author,omitempty"`
-	UserID    string `json:"user_id,omitempty"`
-	CreatedAt string `json:"created_at"`
+	ID     string `json:"id"`
+	Body   string `json:"body"`
+	Author string `json:"author,omitempty"`
+	UserID string `json:"user_id,omitempty"`
+	// AuthorType is crit-web's author kind for a pulled reply ("user",
+	// "identity" or "service_account"). Empty for local replies.
+	AuthorType string `json:"author_type,omitempty"`
+	CreatedAt  string `json:"created_at"`
 	// ReviewRound is the review round during which this reply was authored.
 	// Used by the per-round timeline to scope reply visibility independently
 	// of the parent comment. Legacy replies (no field set) are treated as
@@ -153,10 +156,14 @@ type Comment struct {
 	DriftedOnRound int    `json:"drifted_on_round,omitempty"`
 	Author         string `json:"author,omitempty"`
 	UserID         string `json:"user_id,omitempty"`
-	Scope          string `json:"scope,omitempty"`
-	CreatedAt      string `json:"created_at"`
-	UpdatedAt      string `json:"updated_at"`
-	Resolved       bool   `json:"resolved,omitempty"`
+	// AuthorType is crit-web's author kind for a pulled comment ("user",
+	// "identity" or "service_account"). The UI shows a bot badge for
+	// service accounts. Empty for local comments.
+	AuthorType string `json:"author_type,omitempty"`
+	Scope      string `json:"scope,omitempty"`
+	CreatedAt  string `json:"created_at"`
+	UpdatedAt  string `json:"updated_at"`
+	Resolved   bool   `json:"resolved,omitempty"`
 	// ResolvedRound is the review round during which Resolved transitioned
 	// false -> true. Cleared to 0 when Resolved transitions back to false.
 	// Legacy comments lacking this field are treated as zero on read; the
