@@ -367,7 +367,7 @@ func TestShareExisting_NoPutKeepsSharedLines(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := runShareExisting(cj, critPath, files, paths, ts.URL, "", "", "", "", false); err != nil {
+	if err := runShareExisting(cj, critPath, files, paths, ts.URL, "", "", "", "", shareOutput{}); err != nil {
 		t.Fatal(err)
 	}
 	if putCalled {

@@ -161,9 +161,12 @@ type Comment struct {
 	// service accounts. Empty for local comments.
 	AuthorType string `json:"author_type,omitempty"`
 	Scope      string `json:"scope,omitempty"`
-	CreatedAt  string `json:"created_at"`
-	UpdatedAt  string `json:"updated_at"`
-	Resolved   bool   `json:"resolved,omitempty"`
+	// WebID is crit-web's id for a comment pulled from it. A web response
+	// lists its comments by these ids.
+	WebID     string `json:"web_id,omitempty"`
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
+	Resolved  bool   `json:"resolved,omitempty"`
 	// ResolvedRound is the review round during which Resolved transitioned
 	// false -> true. Cleared to 0 when Resolved transitions back to false.
 	// Legacy comments lacking this field are treated as zero on read; the

@@ -7723,17 +7723,24 @@
   // response is the Finish dialog's {state, body}; omitted by the one-click
   // Finish button, which leaves the state to the server.
   async function doFinishReview(response) {
-    return await window.crit.shared.runFinishReview({
+    return await window.crit.shared.runFinishReview(Object.assign({
       dedup: finishDedup,
       response: response,
       checkConsent: function () { return promptChecks.confirmTrust(); },
-      onApproved: function () { waitingNotApproved = false; setUIState('waiting'); refreshResponseHistory(); },
-      onWaiting: function () { waitingNotApproved = true; setUIState('waiting'); refreshResponseHistory(); },
       onError: function (err) {
         console.error('Error finishing review:', err);
         showMiniToast('Failed to finish review');
       },
-    });
+    }, finishResultHandlers()));
+  }
+
+  // finishResultHandlers move the page to the waiting state once a finish
+  // result is shown, whether it came from this page or from crit-web.
+  function finishResultHandlers() {
+    return {
+      onApproved: function () { waitingNotApproved = false; setUIState('waiting'); refreshResponseHistory(); },
+      onWaiting: function () { waitingNotApproved = true; setUIState('waiting'); refreshResponseHistory(); },
+    };
   }
 
   async function resolveAllAndFinish() {
@@ -8090,6 +8097,15 @@
       conn.close();
       showDisconnected();
       },
+      // A response submitted on crit-web finished the round (the daemon
+      // polls it while the agent waits). A local Finish shows its own
+      // result, so only a web response is shown here.
+      'finish': function(event) {
+        let payload;
+        try { payload = JSON.parse(event && event.content); } catch { return; }
+        if (!payload || !payload.response || payload.response.origin !== 'web') return;
+        window.crit.shared.showFinishResult(payload, finishResultHandlers());
+      },
     }, {
       onError: function() {
         sseErrorCount++;
@@ -8126,6 +8142,8 @@
     renderCommentsPanel();
     updateCommentCount();
     updateTreeCommentBadges();
+    // A pull also brings crit-web responses.
+    refreshResponseHistory();
   }
 
   // Announce copy action to screen readers via live region. Used by the

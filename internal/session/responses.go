@@ -24,11 +24,14 @@ const (
 // optional summary, and the comments they wrote in that round. The review
 // file keeps every response, oldest first.
 type Response struct {
-	ID          string   `json:"id"`
-	ReviewRound int      `json:"review_round"`
-	State       string   `json:"state"`
-	Body        string   `json:"body,omitempty"`
-	Author      string   `json:"author,omitempty"`
+	ID          string `json:"id"`
+	ReviewRound int    `json:"review_round"`
+	State       string `json:"state"`
+	Body        string `json:"body,omitempty"`
+	Author      string `json:"author,omitempty"`
+	// AuthorType is crit-web's "user" or "service_account" for a web
+	// response; empty for a local one.
+	AuthorType  string   `json:"author_type,omitempty"`
 	UserID      string   `json:"user_id,omitempty"`
 	SubmittedAt string   `json:"submitted_at"`
 	CommentIDs  []string `json:"comment_ids,omitempty"`

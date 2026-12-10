@@ -27,7 +27,10 @@ type Context struct {
 	// changes_requested. Approved is State == "approved".
 	State string
 	// Summary is the reviewer's optional summary for the response.
-	Summary             string
+	Summary string
+	// Responder names whoever submitted a response on crit-web when that
+	// response, not a local Finish, ended the wait. Empty for a local Finish.
+	Responder           string
 	InternalSessionMode string // files | git | plan — for default action builders
 	PlanHook            string // plan_mode | codex when a plan hook waits on the review
 }
@@ -50,6 +53,7 @@ func (c Context) TemplateData() map[string]any {
 		"approved":                 c.Approved,
 		"state":                    c.State,
 		"summary":                  c.Summary,
+		"responder":                c.Responder,
 		"internal_session_mode":    c.InternalSessionMode,
 		"session_stats":            nil,
 		"plan_hook":                c.PlanHook,
