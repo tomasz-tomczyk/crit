@@ -911,7 +911,7 @@ func TestRunShareExisting_RemoteDeletedCreatesFreshShare(t *testing.T) {
 		"",
 		"",
 		"",
-		false,
+		shareOutput{},
 	)
 	if err != nil {
 		t.Fatalf("runShareExisting: %v", err)
@@ -949,6 +949,8 @@ func TestRunShareExisting_UpsertRemoteDeletedCreatesFreshShare(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/reviews/oldtoken/comments":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte("[]"))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/reviews/oldtoken/responses":
+			http.NotFound(w, r) // an older crit-web
 		case r.Method == http.MethodPut && r.URL.Path == "/api/reviews/oldtoken":
 			putCount++
 			http.NotFound(w, r)
@@ -990,7 +992,7 @@ func TestRunShareExisting_UpsertRemoteDeletedCreatesFreshShare(t *testing.T) {
 		"",
 		"",
 		"",
-		false,
+		shareOutput{},
 	)
 	if err != nil {
 		t.Fatalf("runShareExisting: %v", err)

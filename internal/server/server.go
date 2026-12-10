@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/tomasz-tomczyk/crit/internal/auth"
+	"github.com/tomasz-tomczyk/crit/internal/clicmd"
 	"github.com/tomasz-tomczyk/crit/internal/comment"
 	"github.com/tomasz-tomczyk/crit/internal/config"
 	"github.com/tomasz-tomczyk/crit/internal/diff"
@@ -56,7 +57,14 @@ var AgentScriptFiles = []string{
 
 // Server handles HTTP requests for the crit review UI.
 type Server struct {
-	session             atomic.Pointer[Session]
+	session atomic.Pointer[Session]
+	// remoteFinishMu guards remoteFinishedIDs: the crit-web responses that
+	// already finished a round here (see finishFromRemote).
+	remoteFinishMu    sync.Mutex
+	remoteFinishedIDs map[string]bool
+	// remotePollInterval is how often a waiting daemon polls crit-web's
+	// status endpoint; zero means share.DefaultStatusPollInterval.
+	remotePollInterval  time.Duration
 	mux                 *http.ServeMux
 	assets              fs.FS
 	shareURL            string
@@ -198,6 +206,7 @@ func NewServer(session *Session, frontendFS embed.FS, shareURL string, proxyAuth
 	mux.HandleFunc("/api/comments/merge", s.withReady(s.handleMergeComments))
 	mux.HandleFunc("/api/finish", s.withReady(s.handleFinish))
 	mux.HandleFunc("/api/responses", s.withReady(s.handleResponses))
+	mux.HandleFunc("/api/responses/merge", s.withReady(s.handleMergeResponses))
 	mux.HandleFunc("/api/shutdown", s.handleShutdown)
 	mux.HandleFunc("/api/events", s.withReady(s.handleEvents))
 	mux.HandleFunc("/api/wait-for-event", s.withReady(s.handleWaitForEvent))
@@ -2654,12 +2663,26 @@ func (s *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response := s.recordFinishResponse(sess, decision)
+	payload := s.prepareFinish(sess, finish, decision, response, stats, unresolvedComments)
+	// The finish event below lets a waiting client stop the daemon at once, so
+	// the browser's response must be complete on the wire before it is sent.
+	finishResp := maps.Clone(payload)
+	finishResp["status"] = "finished"
+	writeJSONComplete(w, finishResp)
+
+	s.publishFinish(sess, payload, approved, newComments, unresolvedComments)
+}
+
+// prepareFinish does the work every finish shares once its prompt is
+// rendered and its response recorded: mark the session waiting for the
+// agent, run the finish hook, and build the payload.
+func (s *Server) prepareFinish(sess *Session, finish prompt.FinishResult, decision finishDecision, response session.Response, stats map[string]any, unresolved int) map[string]any {
 	comments := []comment.ListedComment{}
-	if unresolvedComments > 0 {
+	if unresolved > 0 {
 		comments = listUnresolvedComments(sess)
 	}
 	nextCommand := session.NextRoundCommand(sess)
-	if !approved {
+	if !decision.approved() {
 		sess.SetWaitingForAgent(true)
 	}
 
@@ -2668,13 +2691,12 @@ func (s *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 	// $CRIT_REVIEW_PATH; failures/timeouts are logged and never block finish.
 	s.runFinishHooks(sess, decision, stats)
 
-	payload := s.finishPayload(finish, decision, response, comments, nextCommand, stats)
-	// The finish event below lets a waiting client stop the daemon at once, so
-	// the browser's response must be complete on the wire before it is sent.
-	finishResp := maps.Clone(payload)
-	finishResp["status"] = "finished"
-	writeJSONComplete(w, finishResp)
+	return s.finishPayload(finish, decision, response, comments, nextCommand, stats)
+}
 
+// publishFinish sends the finish event to the browser and to a waiting
+// review-cycle client, then does the after-finish bookkeeping.
+func (s *Server) publishFinish(sess *Session, payload map[string]any, approved bool, newComments, unresolved int) {
 	// Encode approved status into SSE event content as JSON so review-cycle
 	// clients can extract it without string matching on the prompt.
 	// Mirror the finish response so review-cycle consumers see the same fields.
@@ -2684,7 +2706,7 @@ func (s *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 		Content: string(eventData),
 	})
 
-	s.afterFinish(sess, approved, newComments, unresolvedComments)
+	s.afterFinish(sess, approved, newComments, unresolved)
 }
 
 // finishPayload is the body shared by the /api/finish response and the
@@ -2760,7 +2782,7 @@ func listComments(sess *Session, unresolvedOnly bool) []comment.ListedComment {
 }
 
 func buildCommentsListCommand(sess *Session) string {
-	return "crit comments --json " + shellQuoteArg(sess.CritJSONPath())
+	return "crit comments --json " + clicmd.ShellQuoteArg(sess.CritJSONPath())
 }
 
 // APIVersion is the HTTP API protocol version returned by GET /api/health as
@@ -2817,19 +2839,6 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// shellQuoteArg quotes a single CLI arg using POSIX single-quote syntax when
-// it contains whitespace or shell metacharacters; returns it unchanged
-// otherwise. Single quotes inside the arg are escaped as '\”.
-func shellQuoteArg(a string) string {
-	if a == "" {
-		return `''`
-	}
-	if !strings.ContainsAny(a, " \t\n\"'\\$`*?[]{}();&|<>#~!") {
-		return a
-	}
-	return "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
-}
-
 // handleReviewCycle is the unified endpoint for the daemon-client pattern.
 // On first call (awaitingFirstReview=true): just blocks until user finishes review.
 // On subsequent calls: signals round-complete first, then blocks.
@@ -2854,6 +2863,12 @@ func (s *Server) handleReviewCycle(w http.ResponseWriter, r *http.Request) {
 	// SignalRoundComplete and Subscribe.
 	ch := sess.Subscribe()
 	defer sess.Unsubscribe(ch)
+
+	// A shared review can also be finished on crit-web: watch for a response
+	// there while this client waits.
+	watchCtx, stopWatch := context.WithCancel(r.Context())
+	defer stopWatch()
+	go s.watchRemoteFinish(watchCtx, sess)
 
 	if !sess.IsAwaitingFirstReview() {
 		// A --range review whose head is HEAD (or a branch) shows the commit

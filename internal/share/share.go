@@ -668,6 +668,8 @@ type WebReply struct {
 // is the verified user id, set when the comment was authored by a logged-in
 // user (either CLI with bearer token or LiveView while signed in).
 type WebComment struct {
+	// ID is crit-web's id for the comment.
+	ID                string             `json:"id,omitempty"`
 	Body              string             `json:"body"`
 	FilePath          string             `json:"file_path"`
 	StartLine         int                `json:"start_line"`
@@ -687,6 +689,11 @@ type WebComment struct {
 	DOMAnchor         *session.DOMAnchor `json:"dom_anchor,omitempty"`
 	Anchor            string             `json:"anchor,omitempty"`
 	Drifted           bool               `json:"drifted,omitempty"`
+	// Pending marks a draft: a comment its author has not submitted with a
+	// response yet. Pulls skip drafts.
+	Pending bool `json:"pending,omitempty"`
+	// ResponseID is the crit-web response that submitted the comment.
+	ResponseID string `json:"response_id,omitempty"`
 }
 
 // buildLocalFingerprintIndex returns both the fingerprint set and a map from
@@ -720,6 +727,7 @@ type fetchWebCommentsResult struct {
 	NewComments  []WebComment
 	ReplyUpdates map[string][]WebReply      // external_id -> replies from web
 	Placements   map[string]session.Comment // local comment ID -> carried line, anchor, drifted
+	Responses    []WebResponse              // responses the review file does not have yet
 }
 
 // fetchWebComments fetches all comments from crit-web, returning new comments
@@ -739,7 +747,20 @@ func fetchWebComments(shareURL string, localIDs map[string]bool, localFingerprin
 func fetchWebCommentsForReview(shareURL, shareBaseURL string, cj session.CritJSON, authToken string) (fetchWebCommentsResult, error) {
 	localIDs := buildLocalIDSet(cj)
 	localFingerprints, localFingerprintIDs := buildLocalFingerprintIndex(cj)
-	return fetchWebCommentsFromTarget(shareURL, shareBaseURL, localIDs, localFingerprints, localFingerprintIDs, authToken, localCommentsByID(cj))
+	result, err := fetchWebCommentsFromTarget(shareURL, shareBaseURL, localIDs, localFingerprints, localFingerprintIDs, authToken, localCommentsByID(cj))
+	if err != nil {
+		return result, err
+	}
+	responses, err := fetchWebResponses(shareURL, shareBaseURL, authToken)
+	if errors.Is(err, ErrShareUnauthorized) {
+		return result, err
+	}
+	if err != nil {
+		// Comments still merge; the responses come with the next pull.
+		fmt.Fprintf(os.Stderr, "warning: %v\n", err)
+	}
+	result.Responses = newWebResponses(cj, responses)
+	return result, nil
 }
 
 func fetchWebCommentsFromTarget(shareURL, shareBaseURL string, localIDs map[string]bool, localFingerprints map[string]bool, localFingerprintIDs map[string]string, authToken string, locals map[string]session.Comment) (fetchWebCommentsResult, error) {
@@ -789,6 +810,9 @@ func fetchWebCommentsFromTarget(shareURL, shareBaseURL string, localIDs map[stri
 	}
 
 	for _, wc := range all {
+		if wc.Pending {
+			continue
+		}
 		if dropDuplicateWebComment(wc, localIDs, localFingerprints, localFingerprintIDs, result.ReplyUpdates) {
 			if updated, ok := carriedPlacement(wc, locals); ok {
 				result.Placements[wc.ExternalID] = updated
@@ -1012,6 +1036,9 @@ func DedupWebComments(cj session.CritJSON, incoming []WebComment) ([]WebComment,
 
 	var newComments []WebComment
 	for _, wc := range incoming {
+		if wc.Pending {
+			continue
+		}
 		if dropDuplicateWebComment(wc, localIDs, localFingerprints, localFingerprintIDs, replyUpdates) {
 			continue
 		}
@@ -1152,6 +1179,7 @@ func mergeWebCommentsInto(cj *session.CritJSON, newComments []WebComment, replyU
 			Author:        wc.AuthorDisplayName,
 			UserID:        wc.UserID,
 			AuthorType:    wc.AuthorType,
+			WebID:         wc.ID,
 			Scope:         wc.Scope,
 			ReviewRound:   wc.ReviewRound,
 			Resolved:      wc.Resolved,
@@ -1231,11 +1259,12 @@ func mergeFetchedCommentsFor(critPath string, fetched fetchWebCommentsResult, da
 	return updateReviewFile(critPath, func(cj *session.CritJSON) {
 		mergeWebCommentsInto(cj, fetched.NewComments, fetched.ReplyUpdates, daemonFocus)
 		applyWebCommentPlacements(cj, fetched.Placements)
+		session.MergeResponsesInto(cj, WebResponsesToLocal(*cj, fetched.Responses))
 	})
 }
 
 func fetchHasUpdates(fetched fetchWebCommentsResult) bool {
-	return len(fetched.NewComments) > 0 || len(fetched.ReplyUpdates) > 0 || len(fetched.Placements) > 0
+	return len(fetched.NewComments) > 0 || len(fetched.ReplyUpdates) > 0 || len(fetched.Placements) > 0 || len(fetched.Responses) > 0
 }
 
 // mergeRepliesIntoComment merges web replies into a comment, deduplicating by body.

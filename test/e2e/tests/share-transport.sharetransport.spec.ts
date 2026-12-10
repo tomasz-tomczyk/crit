@@ -74,6 +74,17 @@ async function seedRemoteComment(
   expect(res.ok()).toBeTruthy();
 }
 
+/** Stand in for a viewer submitting a response on the hosted review page. */
+async function seedRemoteResponse(
+  request: APIRequestContext,
+  token: string,
+  response: { id: string; state: string; body: string; author: string },
+  origin = STUB_ORIGIN,
+) {
+  const res = await request.post(`${origin}/__seed-response?token=${token}`, { data: response });
+  expect(res.ok()).toBeTruthy();
+}
+
 async function hostedToken(request: APIRequestContext): Promise<string> {
   const config = await request.get('/api/config').then(r => r.json());
   expect(config.hosted_token).toBeTruthy();
@@ -162,6 +173,40 @@ test.describe('Share Transport', () => {
     expect(config.hosted_url).toBe('');
 
     // The regression guard: crit-web was reached only by the local Go server.
+    expect(browserCallsToCritWeb).toEqual([]);
+    const withOrigin = (await stubRequests(request)).filter(r => r.origin !== '');
+    expect(withOrigin).toEqual([]);
+  });
+
+  test('pull brings crit-web responses into the response history', async ({ page, request }) => {
+    const browserCallsToCritWeb: string[] = [];
+    page.on('request', req => {
+      if (req.url().startsWith(STUB_ORIGIN) || req.url().startsWith(STUB2_ORIGIN)) {
+        browserCallsToCritWeb.push(`${req.method()} ${req.url()}`);
+      }
+    });
+
+    await addComment(request, 'main.go', 3, 'Local comment before sharing');
+    await loadPage(page);
+    await shareToDestination(page, 'Stub A');
+    const token = await hostedToken(request);
+    await seedRemoteComment(request, token, 'Remote comment with a response', 7);
+    await seedRemoteResponse(request, token, {
+      id: 'srv-pull-1', state: 'changes_requested', body: 'One fix needed', author: 'Web Reviewer',
+    });
+
+    await page.locator('#modalPullBtn').click();
+    await expect(shareToast(page)).toContainText('Comments pulled');
+    await expect.poll(async () => {
+      const responses = await request.get('/api/responses').then(r => r.json());
+      return responses.filter((r: { external_id: string; origin: string }) => r.external_id === 'srv-pull-1' && r.origin === 'web');
+    }).toHaveLength(1);
+    await expect(page.locator('#responseHistory')).toContainText('Web Reviewer requested changes');
+
+    // The local server pulled the responses; the page never called crit-web.
+    expect(await stubRequests(request)).toContainEqual(
+      expect.objectContaining({ method: 'GET', path: `/api/reviews/${token}/responses`, origin: '' }),
+    );
     expect(browserCallsToCritWeb).toEqual([]);
     const withOrigin = (await stubRequests(request)).filter(r => r.origin !== '');
     expect(withOrigin).toEqual([]);
@@ -287,5 +332,45 @@ test.describe('Share Transport', () => {
       // Keep retries and later local runs isolated even when an assertion above fails.
       fs.writeFileSync(configPath, originalConfig);
     }
+  });
+
+  // Keep this test last: the finish leaves the daemon waiting for the agent.
+  test('a response on crit-web finishes the round the agent is waiting on', async ({ page, request }) => {
+    const browserCallsToCritWeb: string[] = [];
+    page.on('request', req => {
+      if (req.url().startsWith(STUB_ORIGIN) || req.url().startsWith(STUB2_ORIGIN)) {
+        browserCallsToCritWeb.push(`${req.method()} ${req.url()}`);
+      }
+    });
+
+    await addComment(request, 'main.go', 3, 'Local comment before sharing');
+    await loadPage(page);
+    await shareToDestination(page, 'Stub A');
+    const token = await hostedToken(request);
+
+    // Stand in for the agent: the review-cycle call blocks until a finish.
+    const cycle = request.post('/api/review-cycle', { timeout: 60_000 });
+    await expect.poll(async () =>
+      (await stubRequests(request)).some(r => r.path === `/api/reviews/${token}/status`),
+    { timeout: 15_000 }).toBe(true);
+
+    await seedRemoteResponse(request, token, {
+      id: 'srv-wait-1', state: 'commented', body: 'Looks close', author: 'Web Reviewer',
+    });
+    const res = await cycle;
+    expect(res.ok()).toBeTruthy();
+    const finish = await res.json();
+    expect(finish.state).toBe('commented');
+    expect(finish.prompt).toContain('Web Reviewer responded on crit-web (commented).');
+    expect(finish.prompt).toContain('Reviewer summary: Looks close');
+    expect(finish.response).toEqual(expect.objectContaining({ external_id: 'srv-wait-1', origin: 'web' }));
+
+    // The open page shows the finish the daemon got from crit-web.
+    await expect(page.locator('#waitingMessage')).toContainText('Web Reviewer commented');
+    await expect(page.locator('#waitingMessage')).toContainText('on crit-web');
+
+    expect(browserCallsToCritWeb).toEqual([]);
+    const withOrigin = (await stubRequests(request)).filter(r => r.origin !== '');
+    expect(withOrigin).toEqual([]);
   });
 });

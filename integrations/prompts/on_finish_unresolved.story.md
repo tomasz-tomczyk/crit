@@ -1,4 +1,4 @@
-{{if eq .unresolved_count 1}}The story-mode review finished with 1 unresolved comment.{{else}}The story-mode review finished with {{.unresolved_count}} unresolved comments.{{end}}{{if eq .state "changes_requested"}} The reviewer requested changes.{{end}}{{if .summary}}
+{{if eq .unresolved_count 1}}The story-mode review finished with 1 unresolved comment.{{else}}The story-mode review finished with {{.unresolved_count}} unresolved comments.{{end}}{{if eq .state "changes_requested"}} The reviewer requested changes.{{end}}{{if .responder}} {{.responder}} responded on crit-web ({{.state}}).{{end}}{{if .summary}}
 
 Reviewer summary: {{.summary}}{{end}}
 

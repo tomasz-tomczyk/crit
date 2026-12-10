@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/tomasz-tomczyk/crit/internal/review"
 	"github.com/tomasz-tomczyk/crit/internal/session"
+	"github.com/tomasz-tomczyk/crit/internal/share"
 )
 
 // maxFinishBodyBytes caps the optional POST /api/finish body (state and
@@ -28,6 +30,8 @@ type finishRequest struct {
 type finishDecision struct {
 	State   string
 	Summary string
+	// Responder names who responded on crit-web for a remote finish.
+	Responder string
 }
 
 func (d finishDecision) approved() bool {
@@ -89,4 +93,42 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, s.session.Load().Responses())
+}
+
+// handleMergeResponses merges responses the browser pulled from crit-web
+// through the popup relay (proxy_auth). The body is {"responses": [...]} in
+// crit-web's GET /api/reviews/:token/responses shape. Run it after the
+// comments merge so the comments a response submitted map to local ids.
+//
+// POST /api/responses/merge
+func (s *Server) handleMergeResponses(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 10*1024*1024)
+	var req struct {
+		Responses []share.WebResponse `json:"responses"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		s.writeJSONError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		return
+	}
+	sess := s.session.Load()
+	if tokenFromHostedURL(sess.GetSharedURL()) == "" {
+		s.writeJSONError(w, http.StatusBadRequest, "no shared review in this session")
+		return
+	}
+	if err := sess.SyncWriteFiles(); err != nil {
+		s.writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	cj, err := review.LoadCritJSON(sess.CritJSONPath())
+	if err != nil {
+		s.writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	before := len(sess.Responses())
+	sess.MergeResponses(share.WebResponsesToLocal(cj, req.Responses))
+	writeJSON(w, map[string]any{"merged": len(sess.Responses()) - before})
 }

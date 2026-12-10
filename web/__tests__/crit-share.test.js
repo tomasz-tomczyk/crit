@@ -194,3 +194,39 @@ test('share modal disables policy-blocked visibility options', () => {
   assert.match(src, /if \(isSharePolicyRejection\(err\)\) clearSharePolicyCache\(\)/);
   assert.match(src, /That sharing option is not allowed by this Crit instance/);
 });
+
+test('pullResponsesViaRelay merges responses fetched through the popup', async () => {
+  const runs = [];
+  const popup = { run: async (op, data) => { runs.push([op, data]); return [{ id: 'srv-r1', state: 'approved' }]; } };
+  const posts = [];
+  const fetchFn = async (url, init) => {
+    posts.push([url, JSON.parse(init.body)]);
+    return { ok: true, json: async () => ({ merged: 1 }) };
+  };
+  const merged = await share.pullResponsesViaRelay(popup, 'tok', fetchFn);
+  assert.equal(merged, 1);
+  assert.deepEqual(runs, [['fetchResponses', { token: 'tok' }]]);
+  assert.deepEqual(posts, [['/api/responses/merge', { responses: [{ id: 'srv-r1', state: 'approved' }] }]]);
+});
+
+test('pullResponsesViaRelay skips an older crit-web and empty lists', async () => {
+  let posted = false;
+  const fetchFn = async () => { posted = true; return { ok: true, json: async () => ({}) }; };
+  const older = { run: async () => { throw new Error('HTTP 404'); } };
+  assert.equal(await share.pullResponsesViaRelay(older, 'tok', fetchFn), 0);
+  const empty = { run: async () => [] };
+  assert.equal(await share.pullResponsesViaRelay(empty, 'tok', fetchFn), 0);
+  assert.equal(posted, false);
+});
+
+test('pullResponsesViaRelay reports a failed merge', async () => {
+  const popup = { run: async () => [{ id: 'srv-r1', state: 'approved' }] };
+  const fetchFn = async () => ({ ok: false, status: 400, json: async () => ({ error: 'no shared review in this session' }) });
+  await assert.rejects(share.pullResponsesViaRelay(popup, 'tok', fetchFn), /no shared review/);
+});
+
+test('Pull and Re-share relay branches also pull responses', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'crit-share.js'), 'utf8');
+  const calls = src.match(/await pullResponsesViaRelay\(popupSession, hostedToken, fetch\)/g) || [];
+  assert.equal(calls.length, 2);
+});

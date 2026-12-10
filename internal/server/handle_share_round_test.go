@@ -517,6 +517,13 @@ func TestHandleSharePull_MergesRemoteComments(t *testing.T) {
 	var gotAuth string
 	critWeb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAuth = r.Header.Get("Authorization")
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/responses") {
+			json.NewEncoder(w).Encode([]map[string]any{{
+				"id": "srv-r1", "review_round": 1, "state": "changes_requested", "body": "see plan.md",
+				"author": "Ana", "author_type": "user", "origin": "web", "comment_ids": []string{"web-1"},
+			}})
+			return
+		}
 		if r.Method != http.MethodGet || !strings.HasSuffix(r.URL.Path, "/comments") {
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)
@@ -552,6 +559,13 @@ func TestHandleSharePull_MergesRemoteComments(t *testing.T) {
 	if result["merged"].(float64) != 1 {
 		t.Errorf("merged = %v, want 1", result["merged"])
 	}
+	responses := sess.Responses()
+	if len(responses) != 1 || responses[0].ExternalID != "srv-r1" || responses[0].Origin != session.ResponseOriginWeb {
+		t.Fatalf("responses = %+v, want the pulled web response", responses)
+	}
+	if len(responses[0].CommentIDs) != 1 {
+		t.Errorf("response comment ids = %v, want the pulled comment's local id", responses[0].CommentIDs)
+	}
 }
 
 func TestHandleSharePull_NoSharedReview(t *testing.T) {
@@ -580,6 +594,8 @@ func TestHandleShareReshare_PullsAndUpserts(t *testing.T) {
 	critWeb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/comments"):
+			json.NewEncoder(w).Encode([]any{})
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/responses"):
 			json.NewEncoder(w).Encode([]any{})
 		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/api/reviews/"):
 			putHits++
