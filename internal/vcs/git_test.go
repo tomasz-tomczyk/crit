@@ -785,6 +785,21 @@ func TestDefaultBaseRef_PrefersOrigin(t *testing.T) {
 	}
 }
 
+func TestDefaultBaseRef_OriginBranchWithSlash(t *testing.T) {
+	ClearGitEnvForTest(t)
+	dir := testutil.InitTestRepo(t)
+	t.Chdir(dir)
+	ResetDefaultBranchOnceForTest()
+	t.Cleanup(ResetDefaultBranchOnceForTest)
+
+	testutil.Git(t, dir, "update-ref", "refs/remotes/origin/release/stable", "HEAD")
+	testutil.Git(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release/stable")
+
+	if got, want := DefaultBaseRef(), "origin/release/stable"; got != want {
+		t.Fatalf("DefaultBaseRef() = %q, want %q", got, want)
+	}
+}
+
 // TestMergeBase_FallsBackToOriginWhenLocalMissing covers the worktree-off-bare
 // scenario where the local default branch ref doesn't exist (only the remote-
 // tracking ref does). MergeBase("main") must transparently fall back to

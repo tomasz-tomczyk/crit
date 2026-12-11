@@ -168,11 +168,9 @@ func detectDefaultBranch() string {
 	cmd := exec.Command("git", "symbolic-ref", "refs/remotes/origin/HEAD")
 	out, err := cmd.Output()
 	if err == nil {
-		ref := strings.TrimSpace(string(out))
-		// refs/remotes/origin/main -> main
-		parts := strings.Split(ref, "/")
-		if len(parts) > 0 {
-			return parts[len(parts)-1]
+		branch, ok := strings.CutPrefix(strings.TrimSpace(string(out)), "refs/remotes/origin/")
+		if ok && branch != "" {
+			return branch
 		}
 	}
 
