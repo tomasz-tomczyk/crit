@@ -71,6 +71,27 @@ func TestReadLiveCookieFile_Netscape(t *testing.T) {
 	}
 }
 
+// Session cookies are usually HttpOnly, and curl and browser exporters write
+// those lines with a "#HttpOnly_" prefix on the domain; they are cookies, not
+// comments.
+func TestReadLiveCookieFile_NetscapeHttpOnly(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "jar.txt")
+	content := "# Netscape HTTP Cookie File\n" +
+		"#HttpOnly_.example.com\tTRUE\t/\tTRUE\t0\tsession\tabc123\n" +
+		".example.com\tTRUE\t/\tFALSE\t0\ttheme\tdark\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readLiveCookieFile(path)
+	if err != nil {
+		t.Fatalf("readLiveCookieFile: %v", err)
+	}
+	if got != "session=abc123; theme=dark" {
+		t.Fatalf("got %q, want session=abc123; theme=dark", got)
+	}
+}
+
 func TestResolveLiveCookies_ProjectRelativeCookieFile(t *testing.T) {
 	dir := t.TempDir()
 	cookiePath := filepath.Join(dir, ".crit", "live-cookies.txt")
