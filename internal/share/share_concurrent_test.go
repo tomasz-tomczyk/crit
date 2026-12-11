@@ -63,7 +63,7 @@ func TestConcurrentShareLock(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			errs <- session.WithShareLock(critPath, func() error {
-				return runShareUnderLock(critPath, files, sharePaths, stub.URL, "", "", "", "", false)
+				return runShareUnderLock(critPath, files, sharePaths, stub.URL, "", "", "", "", shareOutput{})
 			})
 		}()
 	}

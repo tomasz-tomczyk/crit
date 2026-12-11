@@ -441,7 +441,7 @@ function makeFinishSandbox(fetchImpl, clipboardImpl) {
   globalThis.fetch = fetchImpl;
   globalThis.navigator = win.navigator;
   globalThis.document = doc;
-  return { shared: win.crit.shared, els };
+  return { shared: win.crit.shared, els, win };
 }
 
 test('runFinishReview approved path: sets approved class + Approved heading + onApproved fires', async () => {
@@ -1405,4 +1405,25 @@ test('copyText rejects when nothing could be copied', async () => {
   const sb = makeCopySandbox({ secure: false, clipboard: null, execResult: false });
   await assert.rejects(sb.shared.copyText('nope'), /copy failed/);
   assert.equal(sb.appended[0].removed, true);
+});
+
+test('showFinishResult shows a crit-web response that finished the round', async () => {
+  const fetch = async () => { throw new Error('showFinishResult must not fetch'); };
+  const { shared: s, els, win } = makeFinishSandbox(fetch, { writeText: async () => {} });
+  win.crit.response = {
+    describeResponse: (r) => r.author + ' requested changes round ' + r.review_round,
+    finishHeading: () => 'Changes requested',
+  };
+  let waitingCalled = false;
+  const result = await s.showFinishResult({
+    approved: false,
+    state: 'changes_requested',
+    prompt: 'Address each comment.',
+    response: { origin: 'web', author: 'Ana', review_round: 2, state: 'changes_requested' },
+  }, { onWaiting: () => { waitingCalled = true; } });
+  assert.deepEqual(result, { approved: false, prompt: 'Address each comment.' });
+  assert.equal(els.waitingPrompt.textContent, 'Address each comment.');
+  assert.equal(els.waitingHeading.textContent, 'Changes requested');
+  assert.match(els.waitingMessage.textContent, /^Ana requested changes round 2 on crit-web\. Agent notified/);
+  assert.equal(waitingCalled, true);
 });

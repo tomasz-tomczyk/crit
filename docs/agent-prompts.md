@@ -14,7 +14,7 @@ Prompt hooks are **templates** (Go `text/template`), not shell commands. They fe
 | `on_finish_unresolved:story` | Unresolved finish - branch / PR / MR / range review with story mode present |
 | `on_finish_unresolved:live` | Unresolved finish - live URL review |
 | `on_finish_unresolved:preview` | Unresolved finish - static HTML preview |
-| `on_finish_approved` | Approve with zero unresolved comments (fallback) |
+| `on_finish_approved` | The reviewer chose Approve (fallback). Open comments are allowed: "approved with comments" |
 | `on_finish_approved:files` / `:diff` / `:story` / `:live` / `:preview` | Mode-specific approve hooks |
 | `on_story_generate` | Before `crit story` builds the prompt sent to `agent_cmd` to author a story, and when `crit story --guide` resolves the guide to print |
 
@@ -138,7 +138,10 @@ Templates receive these variables (snake_case in templates):
 | `{{.plan_hook}}` | Set when a plan hook is waiting on the review: `plan_mode` (agent exits plan mode again) or `codex` (agent ends its turn with the plan). Empty otherwise |
 | `{{.session_key}}` | Daemon session key |
 | `{{.mode}}` | `files`, `diff`, `live`, or `preview` |
-| `{{.unresolved_count}}` | Open comments at finish time |
+| `{{.state}}` | The reviewer's response: `commented`, `approved` or `changes_requested`. Finish without a choice (older clients, the one-click button) is `approved` when no comment is open, else `commented` |
+| `{{.summary}}` | The reviewer's optional summary, empty when none |
+| `{{.responder}}` | Who responded on crit-web when a crit-web response ended the wait (`crit fetch --wait`, `crit share --wait`, or a waiting daemon), e.g. `Ana` or `deploy-bot (service account)`; empty for a local Finish |
+| `{{.unresolved_count}}` | Open comments at finish time. On approve this can be above zero: the stock approve template then says "Approved with comments: make these last changes, then you're done. Don't start another review round." |
 | `{{.total_count}}` | Total comments in the session |
 | `{{.files_with_comments}}` | List of file paths with unresolved comments |
 | `{{.plan_slug}}` | Plan slug when reviewing a plan file |
@@ -252,7 +255,9 @@ When no project or global template matches, behavior is unchanged from stock Cri
 
 | Field | Consumer | Stock behavior |
 | ----- | -------- | -------------- |
-| `comments` | Structured consumers | Unresolved comment objects (empty on approve) |
+| `comments` | Structured consumers | Unresolved comment objects (empty when none are open) |
+| `state` | Browser, hooks | The response state (`commented`, `approved`, `changes_requested`) |
+| `response` | Browser | The response just recorded in the review file's `responses` list |
 | `prompt` | Blocking stdout, finish modal and its Copy button (also copied on finish when Settings > Copy prompt on finish is on), plan hooks | Full rendered body (count line, embedded comments JSON, actions, reconnect) |
 
 Custom templates choose what to include. Omit `{{.comments_unresolved_json}}` / `{{.comments_json}}` to keep comment data out of the prompt text; the API `comments` field is unchanged.

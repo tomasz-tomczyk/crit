@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -32,6 +33,7 @@ type shareFlags struct {
 	svcURL           string
 	svcURLSet        bool
 	showQR           bool
+	wait             waitFlags
 	org              string
 	visibility       string
 	preview          string
@@ -166,6 +168,14 @@ func parseShareFlags(args []string) (shareFlags, error) {
 			sf.showQR = true
 			continue
 		}
+		used, err := sf.wait.parseWaitFlag(args, i)
+		if err != nil {
+			return sf, err
+		}
+		if used > 0 {
+			i += used - 1
+			continue
+		}
 		if dest, ok := shareFlagDest(&sf, arg); ok {
 			val, err := clicmd.RequireFlagValue(args, i, arg)
 			if err != nil {
@@ -180,7 +190,7 @@ func parseShareFlags(args []string) (shareFlags, error) {
 		}
 		sf.files = append(sf.files, arg)
 	}
-	return sf, nil
+	return sf, sf.wait.validate()
 }
 
 func shareFlagDest(sf *shareFlags, arg string) (*string, bool) {
@@ -210,6 +220,9 @@ func runSharePreview(sf shareFlags) error {
 	if len(sf.files) > 0 {
 		return clicmd.Usage("Error: --preview cannot be combined with file arguments")
 	}
+	if sf.wait.wait {
+		return clicmd.Usage("Error: --preview cannot be combined with --wait")
+	}
 	// Preview shares keep no review file, so these flags have nothing to act on.
 	if sf.outputDir != "" {
 		return clicmd.Usage("Error: --preview cannot be combined with --output/-o")
@@ -238,15 +251,18 @@ func runSharePreview(sf shareFlags) error {
 }
 
 func shareUsageError() error {
-	fmt.Fprintln(os.Stderr, "Usage: crit share [--session <id>] [--output <dir>] [--share-url <url>] [--org <slug>] [--visibility <level>] [--qr] <file> [file...]")
+	fmt.Fprintln(os.Stderr, "Usage: crit share [--session <id>] [--output <dir>] [--share-url <url>] [--org <slug>] [--visibility <level>] [--qr] [--wait [--timeout <duration>] [--until <states>]] <file> [file...]")
 	fmt.Fprintln(os.Stderr, "")
 	fmt.Fprintln(os.Stderr, "Shares files to crit-web and prints the review URL.")
 	fmt.Fprintln(os.Stderr, "Comments from the review file are included automatically.")
+	fmt.Fprintln(os.Stderr, "--wait then blocks until someone else responds on crit-web and prints")
+	fmt.Fprintln(os.Stderr, "the same feedback as finishing a local review (see `crit fetch --help`).")
 	fmt.Fprintln(os.Stderr, "")
 	fmt.Fprintln(os.Stderr, "Examples:")
 	fmt.Fprintln(os.Stderr, "  crit share plan.md")
 	fmt.Fprintln(os.Stderr, "  crit share plan.md src/main.go")
 	fmt.Fprintln(os.Stderr, "  crit share --qr plan.md")
+	fmt.Fprintln(os.Stderr, "  crit share --wait --until approved,changes_requested plan.md")
 	return clicmd.ExitError{Code: 1, Err: errors.New("exit")}
 }
 
@@ -274,6 +290,22 @@ func loadShareFiles(paths []string, languages config.LanguageRules) ([]ShareFile
 		files = append(files, ShareFile{Path: relPath, Content: string(content), Lang: lang, FileType: fileType})
 	}
 	return files, nil
+}
+
+// shareOutput says where `crit share` prints the review URL.
+type shareOutput struct {
+	showQR bool
+	// urlToStderr keeps stdout for the finish prompt under --wait.
+	urlToStderr bool
+}
+
+func (o shareOutput) printURL(url string) {
+	w := os.Stdout
+	if o.urlToStderr {
+		w = os.Stderr
+	}
+	fmt.Fprintln(w, url)
+	printQR(url, o.showQR)
 }
 
 func printQR(url string, showQR bool) {
@@ -307,7 +339,7 @@ func handleShareAuthError(targetURL string) {
 	fmt.Fprintln(os.Stderr, "Auth token rejected by server; cleared local credentials. Run 'crit auth login' to re-authenticate.")
 }
 
-func runShareExisting(existingCfg session.CritJSON, critPath string, files []ShareFile, sharePaths []string, svcURL, authToken, fallbackAuthor, org, visibility string, showQR bool) error {
+func runShareExisting(existingCfg session.CritJSON, critPath string, files []ShareFile, sharePaths []string, svcURL, authToken, fallbackAuthor, org, visibility string, out shareOutput) error {
 	if fetched, err := fetchWebCommentsForReview(existingCfg.ShareURL, svcURL, existingCfg, authToken); err != nil {
 		if errors.Is(err, ErrShareUnauthorized) {
 			handleShareAuthError(svcURL)
@@ -318,7 +350,7 @@ func runShareExisting(existingCfg session.CritJSON, critPath string, files []Sha
 			if err := ClearShareState(critPath); err != nil {
 				return err
 			}
-			return runShareNew(critPath, files, sharePaths, svcURL, authToken, fallbackAuthor, org, visibility, showQR)
+			return runShareNew(critPath, files, sharePaths, svcURL, authToken, fallbackAuthor, org, visibility, out)
 		}
 		fmt.Fprintf(os.Stderr, "warning: could not pull remote comments: %v\n", err)
 	} else if err := mergeFetchedComments(critPath, fetched); err != nil {
@@ -337,7 +369,7 @@ func runShareExisting(existingCfg session.CritJSON, critPath string, files []Sha
 			if err := ClearShareState(critPath); err != nil {
 				return err
 			}
-			return runShareNew(critPath, files, sharePaths, svcURL, authToken, fallbackAuthor, org, visibility, showQR)
+			return runShareNew(critPath, files, sharePaths, svcURL, authToken, fallbackAuthor, org, visibility, out)
 		}
 		return err
 	}
@@ -351,13 +383,11 @@ func runShareExisting(existingCfg session.CritJSON, critPath string, files []Sha
 	if result.Changed {
 		fmt.Fprintf(os.Stderr, "updated round %d\n", result.ReviewRound)
 	}
-	fmt.Println(result.URL)
-
-	printQR(result.URL, showQR)
+	out.printURL(result.URL)
 	return nil
 }
 
-func runShareNew(critPath string, files []ShareFile, filePaths []string, svcURL, authToken, fallbackAuthor, org, visibility string, showQR bool) error {
+func runShareNew(critPath string, files []ShareFile, filePaths []string, svcURL, authToken, fallbackAuthor, org, visibility string, out shareOutput) error {
 	res, err := ShareReviewFiles(critPath, files, filePaths, svcURL, authToken, fallbackAuthor, org, visibility, "", reviewRepoName(critPath))
 	if err != nil {
 		if errors.Is(err, ErrShareUnauthorized) {
@@ -372,8 +402,7 @@ func runShareNew(critPath string, files []ShareFile, filePaths []string, svcURL,
 
 	_ = updateShareState(critPath, files, res.Comments, res.ReviewRound, true)
 
-	fmt.Println(res.URL)
-	printQR(res.URL, showQR)
+	out.printURL(res.URL)
 
 	if authToken == "" {
 		auth.ShowLoginHint()
@@ -436,6 +465,12 @@ func RunShare(args []string) error { //nolint:gocyclo // CLI dispatcher
 	noteStoryNotShared(critPath)
 
 	sharePaths := ShareFilePaths(files)
+	// Responses the review file has before this share pulls; see
+	// remoteWait.known.
+	knownBefore := map[string]bool{}
+	if prior, loadErr := review.LoadCritJSON(critPath); loadErr == nil {
+		knownBefore = KnownResponseIDs(prior.Responses)
+	}
 
 	existing, existingOK, err := LoadExistingShareCfg(critPath, sharePaths)
 	if err != nil {
@@ -477,7 +512,7 @@ func RunShare(args []string) error { //nolint:gocyclo // CLI dispatcher
 				return bindErr
 			}
 		}
-		return runShareUnderLock(critPath, files, sharePaths, target.URL, authToken, cfg.Author, sf.org, sf.visibility, sf.showQR)
+		return runShareUnderLock(critPath, files, sharePaths, target.URL, authToken, cfg.Author, sf.org, sf.visibility, shareOutput{showQR: sf.showQR, urlToStderr: sf.wait.wait})
 	})
 	if err != nil {
 		return err
@@ -487,7 +522,16 @@ func RunShare(args []string) error { //nolint:gocyclo // CLI dispatcher
 			fmt.Fprintf(os.Stderr, "warning: share succeeded but legacy config migration failed: %v\n", migrateErr)
 		}
 	}
-	return nil
+	if !sf.wait.wait {
+		return nil
+	}
+	return remoteWait{
+		critPath:  critPath,
+		target:    target,
+		flags:     sf.wait,
+		nextRound: shareWaitCommand(sf.files, sf.sessionID, sf.outputDir),
+		known:     knownBefore,
+	}.run()
 }
 
 func resolveOperationTarget(cfg config.Config, explicit string, explicitSet bool, cj session.CritJSON, existing bool) (config.ShareTarget, error) { //nolint:gocyclo // Existing-review affinity and new-share precedence are handled together.
@@ -560,51 +604,78 @@ func proxyAuthCLIError(command string) error {
 	return fmt.Errorf("%s is unavailable for a target with proxy_auth enabled; use Crit's browser interface", command)
 }
 
-func runShareUnderLock(critPath string, files []ShareFile, sharePaths []string, svcURL, authToken, author, org, visibility string, showQR bool) error {
+func runShareUnderLock(critPath string, files []ShareFile, sharePaths []string, svcURL, authToken, author, org, visibility string, out shareOutput) error {
 	lockedCfg, lockedOK, err := LoadExistingShareCfg(critPath, sharePaths)
 	if err != nil {
 		return err
 	}
 	if lockedOK {
-		return runShareExisting(lockedCfg, critPath, files, sharePaths, svcURL, authToken, author, org, visibility, showQR)
+		return runShareExisting(lockedCfg, critPath, files, sharePaths, svcURL, authToken, author, org, visibility, out)
 	}
-	return runShareNew(critPath, files, sharePaths, svcURL, authToken, author, org, visibility, showQR)
+	return runShareNew(critPath, files, sharePaths, svcURL, authToken, author, org, visibility, out)
 }
 
-func parseFetchOutputDir(args []string) (outputDir, sessionID string, err error) {
+// fetchFlags are the flags of `crit fetch`.
+type fetchFlags struct {
+	outputDir string
+	sessionID string
+	wait      waitFlags
+}
+
+func parseFetchFlags(args []string) (fetchFlags, error) {
+	var ff fetchFlags
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
-		switch {
-		case arg == "--output" || arg == "-o":
+		used, err := ff.wait.parseWaitFlag(args, i)
+		if err != nil {
+			return ff, err
+		}
+		if used > 0 {
+			i += used - 1
+			continue
+		}
+		switch arg {
+		case "--output", "-o":
 			if i+1 >= len(args) {
-				return "", "", clicmd.Usage(fmt.Sprintf("Error: %s requires a value", arg))
+				return ff, clicmd.Usage(fmt.Sprintf("Error: %s requires a value", arg))
 			}
 			i++
-			outputDir = args[i]
-		case arg == "--session":
+			ff.outputDir = args[i]
+		case "--session":
 			if i+1 >= len(args) {
-				return "", "", clicmd.Usage("Error: --session requires a value")
+				return ff, clicmd.Usage("Error: --session requires a value")
 			}
 			i++
-			sessionID = args[i]
+			ff.sessionID = args[i]
 		default:
-			fmt.Fprintln(os.Stderr, "Usage: crit fetch [--session <id>] [--output <dir>]")
-			fmt.Fprintln(os.Stderr, "")
-			fmt.Fprintln(os.Stderr, "Fetches comments added on crit-web into the review file.")
-			fmt.Fprintln(os.Stderr, "Requires a prior `crit share` so a share URL is recorded.")
-			return "", "", clicmd.ExitError{Code: 1, Err: errors.New("exit")}
+			return ff, fetchUsageError()
 		}
 	}
-	return outputDir, sessionID, nil
+	return ff, ff.wait.validate()
 }
 
-func resolveFetchReviewPath(args []string) (string, error) {
-	outputDir, sessionID, err := parseFetchOutputDir(args)
+func fetchUsageError() error {
+	fmt.Fprintln(os.Stderr, "Usage: crit fetch [--session <id>] [--output <dir>] [--wait [--timeout <duration>] [--until <states>]]")
+	fmt.Fprintln(os.Stderr, "")
+	fmt.Fprintln(os.Stderr, "Fetches comments and responses added on crit-web into the review file.")
+	fmt.Fprintln(os.Stderr, "Requires a prior `crit share` so a share URL is recorded.")
+	fmt.Fprintln(os.Stderr, "")
+	fmt.Fprintln(os.Stderr, "--wait blocks until someone other than you responds on crit-web, then")
+	fmt.Fprintln(os.Stderr, "prints the same feedback as finishing a local review. --until limits the")
+	fmt.Fprintln(os.Stderr, "states that end the wait (comma-separated: commented, approved,")
+	fmt.Fprintln(os.Stderr, "changes_requested); --timeout gives up after a duration such as 30m.")
+	return clicmd.ExitError{Code: 1, Err: errors.New("exit")}
+}
+
+// resolveFetchReviewPath parses `crit fetch` args and finds the review file.
+func resolveFetchReviewPath(args []string) (string, fetchFlags, error) {
+	ff, err := parseFetchFlags(args)
 	if err != nil {
-		return "", err
+		return "", ff, err
 	}
 	cfg := config.LoadCurrentConfigOrGlobal()
-	return review.ResolveCommandReviewPathWithSession(sessionID, outputDir, cfg.Output)
+	path, err := review.ResolveCommandReviewPathWithSession(ff.sessionID, ff.outputDir, cfg.Output)
+	return path, ff, err
 }
 
 func printFetchedComments(webComments []WebComment) {
@@ -628,14 +699,55 @@ func RunFetch(args []string) error {
 	if err := checkProxyAuthCLIAllowed("crit fetch"); err != nil {
 		return err
 	}
-	critPath, err := resolveFetchReviewPath(args)
+	critPath, ff, err := resolveFetchReviewPath(args)
 	if err != nil {
 		return err
+	}
+	if ff.wait.wait {
+		return runFetchWait(critPath, ff)
 	}
 
 	return session.WithShareLock(critPath, func() error {
 		return runFetchUnderLock(critPath)
 	})
+}
+
+// runFetchWait is `crit fetch --wait`: wait for a response on crit-web,
+// then pull and print the finish prompt.
+func runFetchWait(critPath string, ff fetchFlags) error {
+	cj, err := review.LoadCritJSON(critPath)
+	if err != nil || cj.ShareURL == "" {
+		return clicmd.Usage("Error: no share URL in review file. Run `crit share` first.")
+	}
+	target, err := resolveOperationTarget(config.LoadCurrentConfigOrGlobal(), "", false, cj, true)
+	if err != nil {
+		return err
+	}
+	if target.ProxyAuth {
+		return proxyAuthCLIError("crit fetch")
+	}
+	return remoteWait{
+		critPath:  critPath,
+		target:    target,
+		flags:     ff.wait,
+		nextRound: fetchNextRound(cj, ff),
+	}.run()
+}
+
+// fetchNextRound is the command that starts the next round after a remote
+// finish: `crit share --wait` with the review's files for a review of
+// files, nothing for a diff, live or preview review (those re-share from
+// the review page).
+func fetchNextRound(cj session.CritJSON, ff fetchFlags) string {
+	if cj.BaseRef != "" || cj.ReviewType != "" || len(cj.Files) == 0 {
+		return ""
+	}
+	files := make([]string, 0, len(cj.Files))
+	for path := range cj.Files {
+		files = append(files, path)
+	}
+	sort.Strings(files)
+	return shareWaitCommand(files, ff.sessionID, ff.outputDir)
 }
 
 func runFetchUnderLock(critPath string) error {
@@ -692,6 +804,9 @@ func printFetchResult(fetched fetchWebCommentsResult) {
 	}
 	if len(fetched.Placements) > 0 {
 		fmt.Printf("Updated %d comment placement(s).\n", len(fetched.Placements))
+	}
+	for _, wr := range fetched.Responses {
+		fmt.Printf("Fetched a response from %s: %s (round %d)\n", responderName(wr.Author, wr.AuthorType), wr.State, wr.ReviewRound)
 	}
 	if len(fetched.ReplyUpdates) == 0 {
 		return

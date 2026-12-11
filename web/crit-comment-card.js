@@ -102,6 +102,7 @@
       authorBadge.className = 'comment-author-badge author-color-' + authorColorIndex(comment.author);
       authorBadge.textContent = '@' + comment.author;
       headerLeft.appendChild(authorBadge);
+      appendBotBadge(headerLeft, comment);
     }
     if (comment.review_round >= 1) {
       var roundBadge = document.createElement('span');
@@ -270,7 +271,30 @@
     return { wrapper: wrapper, card: card, actions: actions };
   }
 
+  // buildBotBadge returns the "bot" badge shown after an author's name when
+  // the comment or reply was written by a service account (crit-web sends
+  // author_type "service_account"), or null for anyone else. Local crit has
+  // no service accounts; the badge renders for comments pulled from crit-web.
+  // Markup is shared with crit-web: <span class="crit-author-badge
+  // crit-author-badge--bot" title="Service account">bot</span>.
+  function buildBotBadge(entity) {
+    if (!entity || entity.author_type !== 'service_account') return null;
+    var badge = document.createElement('span');
+    badge.className = 'crit-author-badge crit-author-badge--bot';
+    badge.title = 'Service account';
+    badge.textContent = 'bot';
+    return badge;
+  }
+
+  // appendBotBadge appends buildBotBadge(entity) to parent when there is one.
+  function appendBotBadge(parent, entity) {
+    var badge = buildBotBadge(entity);
+    if (badge) parent.appendChild(badge);
+  }
+
   return {
     buildCommentCard: buildCommentCard,
+    buildBotBadge: buildBotBadge,
+    appendBotBadge: appendBotBadge,
   };
 });

@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tomasz-tomczyk/crit/internal/clicmd"
 	"github.com/tomasz-tomczyk/crit/internal/config"
 	"github.com/tomasz-tomczyk/crit/internal/hooks"
 	"github.com/tomasz-tomczyk/crit/internal/prompt"
@@ -43,16 +45,12 @@ func (s *Server) checkFinishPrompts(sess *Session) []prompt.Problem {
 // cannot, it writes the error response and returns ok=false: 403 if project
 // prompts became untrusted, or 422 with the prompt problem so the review
 // stays open.
-func (s *Server) renderFinishPrompt(w http.ResponseWriter, sess *Session, approved bool, stats map[string]any) (prompt.FinishResult, bool) {
-	ctx := s.buildPromptContext(sess, approved, stats)
-	// Recheck the trust hash after flushing the review in case a project
-	// prompt changed while the request was waiting for the write.
-	globalPrompts, projectPrompts, trust := s.loadPromptConfig()
-	if trust.Untrusted {
-		http.Error(w, "project prompt trust required", http.StatusForbidden)
+func (s *Server) renderFinishPrompt(w http.ResponseWriter, sess *Session, decision finishDecision, stats map[string]any) (prompt.FinishResult, bool) {
+	finish, err := s.renderFinish(sess, decision, stats)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
 		return prompt.FinishResult{}, false
 	}
-	finish := prompt.RenderFinish(globalPrompts, projectPrompts, s.projectDir, s.homeDir, trust.UseProject, ctx)
 	if finish.Problem != nil {
 		writeJSONStatus(w, http.StatusUnprocessableEntity, finish.Problem)
 		return prompt.FinishResult{}, false
@@ -60,9 +58,25 @@ func (s *Server) renderFinishPrompt(w http.ResponseWriter, sess *Session, approv
 	return finish, true
 }
 
-func (s *Server) buildPromptContext(sess *Session, approved bool, stats map[string]any) prompt.Context {
+// errPromptTrustRequired means project prompts changed and are not trusted.
+var errPromptTrustRequired = errors.New("project prompt trust required")
+
+// renderFinish renders the finish prompt. A template problem comes back in
+// FinishResult.Problem; untrusted project prompts are an error.
+func (s *Server) renderFinish(sess *Session, decision finishDecision, stats map[string]any) (prompt.FinishResult, error) {
+	ctx := s.buildPromptContext(sess, decision, stats)
+	// Recheck the trust hash after flushing the review in case a project
+	// prompt changed while the request was waiting for the write.
+	globalPrompts, projectPrompts, trust := s.loadPromptConfig()
+	if trust.Untrusted {
+		return prompt.FinishResult{}, errPromptTrustRequired
+	}
+	return prompt.RenderFinish(globalPrompts, projectPrompts, s.projectDir, s.homeDir, trust.UseProject, ctx), nil
+}
+
+func (s *Server) buildPromptContext(sess *Session, decision finishDecision, stats map[string]any) prompt.Context {
 	reviewPath := sess.CritJSONPath()
-	quoted := shellQuoteArg(reviewPath)
+	quoted := clicmd.ShellQuoteArg(reviewPath)
 	ctx := prompt.Context{
 		ReviewPath:          reviewPath,
 		CommentsCmd:         "crit comments --json " + quoted,
@@ -73,7 +87,10 @@ func (s *Server) buildPromptContext(sess *Session, approved bool, stats map[stri
 		UnresolvedCount:     sess.UnresolvedCommentCount(),
 		TotalCount:          sess.TotalCommentCount(),
 		FilesWithComments:   filesWithUnresolvedComments(sess),
-		Approved:            approved,
+		Approved:            decision.approved(),
+		State:               decision.State,
+		Summary:             decision.Summary,
+		Responder:           decision.Responder,
 		InternalSessionMode: sess.Mode,
 		PlanHook:            sess.PlanHook(),
 	}
@@ -139,8 +156,8 @@ func filesWithUnresolvedComments(sess *Session) []string {
 // resolved like prompt templates). Hooks run synchronously with the finish
 // flow so the review file is already on disk when they read it; a hook timeout
 // or non-zero exit is logged as a warning and never blocks finish.
-func (s *Server) runFinishHooks(sess *Session, approved bool, stats map[string]any) {
-	hook := prompt.HookForFinish(approved)
+func (s *Server) runFinishHooks(sess *Session, decision finishDecision, stats map[string]any) {
+	hook := prompt.HookForFinish(decision.approved())
 	mode := prompt.PromptMode(sess.ReviewType, sess.Mode)
 
 	globalHooks, projectHooks := config.LoadHookMaps(s.projectDir)
@@ -159,7 +176,7 @@ func (s *Server) runFinishHooks(sess *Session, approved bool, stats map[string]a
 		return
 	}
 
-	ctx := s.buildPromptContext(sess, approved, stats)
+	ctx := s.buildPromptContext(sess, decision, stats)
 	in := hooks.Input{
 		Stdin:   hooks.JSONPayload(ctx),
 		Env:     hooks.EnvMap(ctx),

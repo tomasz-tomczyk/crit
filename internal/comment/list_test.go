@@ -542,3 +542,30 @@ func TestRunCommentsSession(t *testing.T) {
 		t.Fatalf("output = %q, want session comment body", out)
 	}
 }
+
+func TestListCommentsFromCritJSON_ResponseState(t *testing.T) {
+	cj := CritJSON{
+		ReviewComments: []Comment{{ID: "r_1", Body: "overall"}, {ID: "r_2", Body: "no response"}},
+		Files: map[string]CritJSONFile{
+			"a.go": {Comments: []Comment{{ID: "c_1", StartLine: 1, EndLine: 1, Body: "fix"}}},
+		},
+		Responses: []Response{
+			{ID: "resp_1", State: "changes_requested", CommentIDs: []string{"c_1", "r_1"}},
+			{ID: "resp_2", State: "approved", CommentIDs: []string{"c_1"}},
+		},
+	}
+	got := map[string]ListedComment{}
+	for _, lc := range listCommentsFromCritJSON(cj, false) {
+		got[lc.ID] = lc
+	}
+	if got["c_1"].ResponseState != "approved" || got["c_1"].ResponseID != "resp_2" {
+		t.Errorf("c_1 = %+v, want the latest response", got["c_1"])
+	}
+	if got["r_1"].ResponseState != "changes_requested" {
+		t.Errorf("r_1 state = %q", got["r_1"].ResponseState)
+	}
+	data, _ := json.Marshal(got["r_2"])
+	if bytes.Contains(data, []byte("response_")) {
+		t.Errorf("a comment with no response must not carry response fields: %s", data)
+	}
+}
