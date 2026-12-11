@@ -392,3 +392,32 @@ func TestMapOldLineToNew_MixedOperations(t *testing.T) {
 		t.Errorf("m[5] = %d, want 5", m[5])
 	}
 }
+
+func TestDiffEntriesToHunks_MergesWhenContextTouches(t *testing.T) {
+	// Like git diff -U3: changes separated by exactly 2*context (6) unchanged
+	// lines share one hunk, and 7 unchanged lines split them into two.
+	build := func(second int) []DiffEntry {
+		var oldLines, newLines []string
+		for i := 1; i <= 20; i++ {
+			line := fmt.Sprintf("line%d", i)
+			oldLines = append(oldLines, line)
+			if i == 5 || i == second {
+				line = fmt.Sprintf("changed%d", i)
+			}
+			newLines = append(newLines, line)
+		}
+		return ComputeLineDiff(strings.Join(oldLines, "\n"), strings.Join(newLines, "\n"))
+	}
+
+	hunks := DiffEntriesToHunks(build(12))
+	if len(hunks) != 1 {
+		t.Fatalf("6 unchanged lines between changes: got %d hunks, want 1", len(hunks))
+	}
+	if got, want := hunks[0].Header, "@@ -2,14 +2,14 @@"; got != want {
+		t.Errorf("header = %q, want %q", got, want)
+	}
+
+	if hunks := DiffEntriesToHunks(build(13)); len(hunks) != 2 {
+		t.Fatalf("7 unchanged lines between changes: got %d hunks, want 2", len(hunks))
+	}
+}
