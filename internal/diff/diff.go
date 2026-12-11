@@ -221,7 +221,8 @@ func groupChangedIndices(changedIndices []int, contextLines int) [][2]int {
 	groupStart := changedIndices[0]
 	groupEnd := changedIndices[0]
 	for _, ci := range changedIndices[1:] {
-		if ci-groupEnd > 2*contextLines {
+		// ci-groupEnd-1 unchanged lines sit between the two changes.
+		if ci-groupEnd-1 > 2*contextLines {
 			groups = append(groups, [2]int{groupStart, groupEnd})
 			groupStart = ci
 		}
