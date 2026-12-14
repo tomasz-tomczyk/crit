@@ -2,7 +2,7 @@ package config
 
 import (
 	"fmt"
-	"path/filepath"
+	"path"
 	"sort"
 	"strings"
 )
@@ -100,10 +100,10 @@ func isGlob(pattern string) bool {
 }
 
 // validPattern reports whether MatchPattern can use pattern: it drops
-// filepath.Match's ErrBadPattern, so a malformed glob ("[abc") would
+// path.Match's ErrBadPattern, so a malformed glob ("[abc") would
 // otherwise compile and silently match nothing.
 func validPattern(pattern string) bool {
-	_, err := filepath.Match(strings.TrimSuffix(pattern, "/"), "x")
+	_, err := path.Match(strings.TrimSuffix(pattern, "/"), "x")
 	return err == nil
 }
 
