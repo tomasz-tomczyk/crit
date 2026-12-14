@@ -1342,14 +1342,14 @@ func parseNameStatus(output string) []FileChange {
 func fileStatusInRepo(path, repoRoot, baseRef string) string {
 	if baseRef == "" {
 		// No base ref — check if the file is tracked at all.
-		cmd := exec.Command("git", "ls-files", "--error-unmatch", "--", path)
+		cmd := exec.Command("git", "--literal-pathspecs", "ls-files", "--error-unmatch", "--", path)
 		cmd.Dir = repoRoot
 		if err := cmd.Run(); err != nil {
 			return "untracked"
 		}
 		return "modified"
 	}
-	cmd := exec.Command("git", "diff", "--name-status", "-z", baseRef, "--", path)
+	cmd := exec.Command("git", "--literal-pathspecs", "diff", "--name-status", "-z", baseRef, "--", path)
 	cmd.Dir = repoRoot
 	out, err := cmd.Output()
 	if err != nil {
@@ -1359,7 +1359,7 @@ func fileStatusInRepo(path, repoRoot, baseRef string) string {
 	if line == "" {
 		// File exists but is unchanged relative to baseRef.
 		// Check if it's tracked; if not, it's untracked.
-		chk := exec.Command("git", "ls-files", "--error-unmatch", "--", path)
+		chk := exec.Command("git", "--literal-pathspecs", "ls-files", "--error-unmatch", "--", path)
 		chk.Dir = repoRoot
 		if err := chk.Run(); err != nil {
 			return "untracked"
@@ -1389,7 +1389,7 @@ func dedup(changes []FileChange) []FileChange {
 // diffBaseArgs returns the leading git diff arguments. When ignoreWhitespace
 // is true, "-w" is inserted right after "--no-ext-diff" (GitHub's ?w=1 parity).
 func diffBaseArgs(ignoreWhitespace bool) []string {
-	args := []string{"-c", "diff.external=", "diff", "--no-color", "--no-ext-diff"}
+	args := []string{"--literal-pathspecs", "-c", "diff.external=", "diff", "--no-color", "--no-ext-diff"}
 	if ignoreWhitespace {
 		args = append(args, "-w")
 	}

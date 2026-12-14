@@ -38,3 +38,31 @@ func TestFileStatusInRepo_Git(t *testing.T) {
 		t.Errorf("FileStatusInRepo(untracked) = %q, want untracked", status)
 	}
 }
+
+func TestGitFileDiff_LiteralBracketPath(t *testing.T) {
+	dir := InitTestRepo(t)
+	writeFileForTest(t, dir+"/[id].ts", "route\n")
+	writeFileForTest(t, dir+"/i.ts", "other\n")
+	GitRun(t, dir, "add", "-A")
+
+	hunks, err := (&GitVCS{}).FileDiffUnified("[id].ts", "HEAD", dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hunks) != 1 || len(hunks[0].Lines) != 1 || hunks[0].Lines[0].Content != "route" {
+		t.Fatalf("diff for [id].ts = %+v, want only the route", hunks)
+	}
+}
+
+func TestGitFileStatus_LiteralBracketPath(t *testing.T) {
+	dir := InitTestRepo(t)
+	CommitAtForTest(t, dir, "i.ts", "before\n", "add sibling")
+	writeFileForTest(t, dir+"/i.ts", "after\n")
+	writeFileForTest(t, dir+"/[id].ts", "route\n")
+
+	for _, base := range []string{"", "HEAD"} {
+		if got := (&GitVCS{}).FileStatusInRepo("[id].ts", base, dir); got != "untracked" {
+			t.Errorf("FileStatusInRepo([id].ts, %q) = %q, want untracked", base, got)
+		}
+	}
+}
