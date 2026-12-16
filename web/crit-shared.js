@@ -633,11 +633,14 @@
         spawnConfetti(dialog.querySelector('.waiting-header'));
       }
     }
+    var responseApi = typeof window !== 'undefined' && window.crit && window.crit.response;
     if (headingEl) {
       var heading = approved ? 'Approved' : 'Review Complete';
-      var responseApi = typeof window !== 'undefined' && window.crit && window.crit.response;
       if (responseApi) heading = responseApi.finishHeading(data.state, approved);
       headingEl.textContent = heading;
+    }
+    if (responseApi && responseApi.finishAnnouncement) {
+      announceStatus(responseApi.finishAnnouncement(data.state || (approved ? 'approved' : 'commented')));
     }
     // A countdown from a previous approval must not survive into this
     // finish: on the non-approved path nothing else would stop it, and the
@@ -1301,17 +1304,15 @@
       // The trust dialog is opened by the finish button's click handler.
       // Keep the button actionable so the user can make that trust choice;
       // /api/finish remains guarded server-side until they do.
-      finishBtn.title = 'Review project prompts before finishing';
-      if (finishBtn.textContent !== 'Waiting...') {
-        finishBtn.disabled = false;
-      }
+      finishBtn.dataset.promptTrustTitle = 'Review project prompts before finishing';
+      finishBtn.title = finishBtn.dataset.promptTrustTitle;
+      finishBtn.disabled = false;
       return;
     }
-    finishBtn.title = '';
-    // Re-enable after trust; skip if finish flow already moved to waiting state.
-    if (finishBtn.textContent !== 'Waiting...') {
-      finishBtn.disabled = false;
-    }
+    // Back to the default-verdict title that setFinishButton keeps.
+    delete finishBtn.dataset.promptTrustTitle;
+    finishBtn.title = finishBtn.dataset.finishTitle || '';
+    finishBtn.disabled = false;
   }
 
   window.crit = window.crit || {};

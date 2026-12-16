@@ -137,9 +137,9 @@
     </button>
     <button class="btn" id="shareBtn" style="display:none">Share</button>
     <div class="crit-response-control" id="responseControl">
-      <button class="btn btn-primary" id="finishBtn">Approve</button>
-      <button type="button" class="btn btn-primary crit-response-toggle" id="responseToggle" aria-haspopup="dialog" aria-controls="responseDialog" aria-expanded="false" aria-label="Finish review with Comment, Approve or Request changes" title="Comment, Approve or Request changes">
-        <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M4.427 7.427l3.396 3.396a.25.25 0 0 0 .354 0l3.396-3.396A.25.25 0 0 0 11.396 7H4.604a.25.25 0 0 0-.177.427z"/></svg>
+      <button type="button" class="btn btn-primary crit-response-button" id="finishBtn" data-response-quick aria-controls="responseDialog" title="Finish as Approve"><span class="crit-response-button-label">Finish review</span><span class="crit-response-counter" aria-hidden="true" hidden>0</span></button>
+      <button type="button" class="btn btn-primary crit-response-toggle" id="responseToggle" data-response-open aria-controls="responseDialog" aria-haspopup="dialog" aria-expanded="false" aria-label="Choose a verdict" title="Choose a verdict">
+        <svg class="crit-response-caret" viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M4.427 7.427l3.396 3.396a.25.25 0 0 0 .354 0l3.396-3.396A.25.25 0 0 0 11.396 7H4.604a.25.25 0 0 0-.177.427z"/></svg>
       </button>
     </div>
   </div>
@@ -244,37 +244,46 @@
 </div>
 
 <dialog class="crit-response-dialog" id="responseDialog" aria-labelledby="responseDialogHeading">
-  <form class="crit-response-form" id="responseForm">
-    <h2 class="crit-response-heading" id="responseDialogHeading">Finish review</h2>
-    <label class="crit-response-summary-label" for="responseSummary">Summary <span class="crit-response-optional">(optional)</span></label>
-    <textarea class="crit-response-summary" id="responseSummary" name="body" rows="4" placeholder="Leave a summary for the agent"></textarea>
-    <fieldset class="crit-response-states">
-      <legend class="crit-response-states-legend">Response</legend>
-      <label class="crit-response-state">
-        <input type="radio" name="state" value="commented">
-        <span class="crit-response-state-text">
-          <span class="crit-response-state-label">Comment</span>
-          <span class="crit-response-state-hint">Submit general feedback without explicit approval.</span>
-        </span>
+  <form class="crit-response-form" id="responseForm" method="dialog" novalidate>
+    <div class="crit-response-header">
+      <h2 class="crit-response-heading" id="responseDialogHeading">Finish review</h2>
+      <button type="button" class="crit-response-close" data-response-close aria-label="Close">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+      </button>
+    </div>
+    <fieldset class="crit-response-states" role="radiogroup" aria-labelledby="responseLegend">
+      <legend class="crit-response-states-legend" id="responseLegend">Verdict</legend>
+      <label class="crit-response-state crit-response-state--approved">
+        <input type="radio" name="state" value="approved" aria-keyshortcuts="A" aria-describedby="responseHint-approved">
+        <svg class="crit-response-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="currentColor"/><path class="crit-response-icon-ink" d="M5 8.3l2 2 4-4.4" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="crit-response-state-label">Approve</span>
+        <span class="crit-response-state-hint" id="responseHint-approved">Ready to go</span>
+        <kbd class="crit-response-kbd" aria-hidden="true">A</kbd>
       </label>
-      <label class="crit-response-state">
-        <input type="radio" name="state" value="approved">
-        <span class="crit-response-state-text">
-          <span class="crit-response-state-label">Approve</span>
-          <span class="crit-response-state-hint">Give your approval. Open comments become last changes for the agent, with no new review round.</span>
-        </span>
+      <label class="crit-response-state crit-response-state--changes_requested">
+        <input type="radio" name="state" value="changes_requested" aria-keyshortcuts="R" aria-describedby="responseHint-changes_requested">
+        <svg class="crit-response-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="currentColor"/><path class="crit-response-icon-ink" d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" fill="none" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <span class="crit-response-state-label">Request changes</span>
+        <span class="crit-response-state-hint" id="responseHint-changes_requested">Must be fixed first</span>
+        <kbd class="crit-response-kbd" aria-hidden="true">R</kbd>
       </label>
-      <label class="crit-response-state">
-        <input type="radio" name="state" value="changes_requested">
-        <span class="crit-response-state-text">
-          <span class="crit-response-state-label">Request changes</span>
-          <span class="crit-response-state-hint">Feedback that must be addressed before approval.</span>
-        </span>
+      <label class="crit-response-state crit-response-state--commented">
+        <input type="radio" name="state" value="commented" aria-keyshortcuts="C" aria-describedby="responseHint-commented">
+        <svg class="crit-response-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 2.75h10A1.25 1.25 0 0 1 14.25 4v6.5A1.25 1.25 0 0 1 13 11.75H7.5L4.5 14v-2.25H3A1.25 1.25 0 0 1 1.75 10.5V4A1.25 1.25 0 0 1 3 2.75z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+        <span class="crit-response-state-label">Comment</span>
+        <span class="crit-response-state-hint" id="responseHint-commented">Feedback, no verdict</span>
+        <kbd class="crit-response-kbd" aria-hidden="true">C</kbd>
       </label>
     </fieldset>
+    <div class="crit-response-summary-wrap">
+      <label class="crit-response-summary-label" for="responseSummary">Summary <span class="crit-response-optional">optional</span></label>
+      <textarea class="crit-response-summary" id="responseSummary" name="body" rows="3" placeholder="Leave a comment"></textarea>
+      <p class="crit-response-error" id="responseError" hidden>Nothing to send yet. Write a summary or add comments first.</p>
+    </div>
     <div class="crit-response-actions">
-      <button type="button" class="btn btn-sm" data-response-cancel>Cancel</button>
-      <button type="submit" class="btn btn-sm btn-primary" id="responseSubmit">Finish review</button>
+      <button type="submit" class="btn btn-primary crit-response-submit" id="responseSubmit" aria-keyshortcuts="Meta+Enter Control+Enter">
+        Finish review <kbd class="crit-response-kbd crit-response-mod" aria-hidden="true">⌘↵</kbd>
+      </button>
     </div>
   </form>
 </dialog>

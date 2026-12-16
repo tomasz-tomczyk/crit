@@ -277,21 +277,21 @@ test.describe('Commit Selection', () => {
   });
 
   // Regression: switching commit scope hid out-of-scope unresolved comments
-  // from the finish button label — it showed "Approve" while hidden_unresolved > 0.
-  test('finish button says Finish Review while an unresolved comment is outside the selected commit', async ({ page, request }) => {
+  // from the finish button — it defaulted to Approve while hidden_unresolved > 0.
+  test('finish button defaults to Comment while an unresolved comment is outside the selected commit', async ({ page, request }) => {
     // config.yaml is untracked — visible on "All commits" but not when a single commit is selected.
     await addComment(request, 'config.yaml', 1, 'Fix config');
 
     await loadPage(page);
-    await expect(page.locator('#finishBtn')).toHaveText('Finish Review');
+    await expect(page.locator('#finishBtn')).toHaveAttribute('title', 'Finish as Comment');
 
     await openCommitPicker(page);
     await pick(page, realCommitItems(page).first());
     // Wait for the filtered view (the comment's file is gone) before checking
-    // the label, so a stale "Finish Review" cannot pass.
+    // the title, so a stale "Finish as Comment" cannot pass.
     await expect(label(page)).toContainText('only');
     await expect(page.locator('.tree-file[data-tree-path="config.yaml"]')).toHaveCount(0);
     await expect(fileHeader(page, 'deleted.txt')).toBeVisible();
-    await expect(page.locator('#finishBtn')).toHaveText('Finish Review');
+    await expect(page.locator('#finishBtn')).toHaveAttribute('title', 'Finish as Comment');
   });
 });

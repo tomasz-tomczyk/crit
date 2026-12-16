@@ -12,6 +12,14 @@
 /* ===== Default (dark) =====
    These :root values are the fallback when prefers-color-scheme is unsupported. */
 :root {
+  --crit-response-icon-ink: #0e0f13;
+  --crit-response-tint: 13%;
+  --crit-response-kbd-bg: rgba(255,255,255,0.06);
+  --crit-response-kbd-border: rgba(255,255,255,0.10);
+  --crit-response-shadow: 0 0 0 1px rgba(255,255,255,0.04), 0 16px 48px rgba(0,0,0,0.55), 0 4px 12px rgba(0,0,0,0.35);
+  --crit-response-backdrop: rgba(5,6,10,0.55);
+  --crit-bot-label-fg: #a9b1d6;
+  --crit-bot-label-border: #4b5274;
   /* ---- Brand surfaces (header, chrome, CTAs) ---- */
   --crit-bg-page:     #0e0f13;
   --crit-bg-card:     #171922;
@@ -262,6 +270,14 @@
 /* ===== System preference: light ===== */
 @media (prefers-color-scheme: light) {
   html:not([data-theme]) {
+    --crit-response-icon-ink: #ffffff;
+    --crit-response-tint: 9%;
+    --crit-response-kbd-bg: rgba(31,35,40,0.04);
+    --crit-response-kbd-border: rgba(31,35,40,0.14);
+    --crit-response-shadow: 0 0 0 1px rgba(31,35,40,0.06), 0 16px 48px rgba(31,35,40,0.16), 0 4px 12px rgba(31,35,40,0.08);
+    --crit-response-backdrop: rgba(31,35,40,0.28);
+    --crit-bot-label-fg: #59636e;
+    --crit-bot-label-border: #8c959f;
     --crit-font-code: var(--crit-font-mono);
 
     /* ---- Brand surfaces ---- */
@@ -482,6 +498,14 @@
 
 /* ===== Dark (explicit) ===== */
 [data-theme="dark"] {
+  --crit-response-icon-ink: #0e0f13;
+  --crit-response-tint: 13%;
+  --crit-response-kbd-bg: rgba(255,255,255,0.06);
+  --crit-response-kbd-border: rgba(255,255,255,0.10);
+  --crit-response-shadow: 0 0 0 1px rgba(255,255,255,0.04), 0 16px 48px rgba(0,0,0,0.55), 0 4px 12px rgba(0,0,0,0.35);
+  --crit-response-backdrop: rgba(5,6,10,0.55);
+  --crit-bot-label-fg: #a9b1d6;
+  --crit-bot-label-border: #4b5274;
   --crit-font-code: var(--crit-font-mono);
 
   /* ---- Brand surfaces ---- */
@@ -701,6 +725,14 @@
 
 /* ===== Light (explicit) ===== */
 [data-theme="light"] {
+  --crit-response-icon-ink: #ffffff;
+  --crit-response-tint: 9%;
+  --crit-response-kbd-bg: rgba(31,35,40,0.04);
+  --crit-response-kbd-border: rgba(31,35,40,0.14);
+  --crit-response-shadow: 0 0 0 1px rgba(31,35,40,0.06), 0 16px 48px rgba(31,35,40,0.16), 0 4px 12px rgba(31,35,40,0.08);
+  --crit-response-backdrop: rgba(31,35,40,0.28);
+  --crit-bot-label-fg: #59636e;
+  --crit-bot-label-border: #8c959f;
   --crit-font-code: var(--crit-font-mono);
 
   /* ---- Brand surfaces ---- */

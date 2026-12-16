@@ -12,6 +12,16 @@ function makeEl(tag) {
     dataset: {},
     hidden: false,
     textContent: '',
+    attrs: {},
+    title: '',
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    classList: {
+      list: new Set(),
+      add(c) { this.list.add(c); },
+      contains(c) { return this.list.has(c); },
+    },
     appendChild(c) { this.children.push(c); return c; },
     replaceChildren(...c) { this.children = c; },
     querySelector(sel) {
@@ -19,7 +29,7 @@ function makeEl(tag) {
       const stack = [...this.children];
       while (stack.length) {
         const n = stack.shift();
-        if (n.className.split(' ').includes(cls)) return n;
+        if (String(n.className).split(' ').includes(cls)) return n;
         stack.push(...n.children);
       }
       return null;
@@ -27,7 +37,8 @@ function makeEl(tag) {
   };
   return el;
 }
-global.document = { createElement: makeEl };
+const byId = {};
+global.document = { createTextNode: (t) => ({ nodeType: 3, textContent: t, className: '', children: [] }), createElement: makeEl, createElementNS: (_ns, tag) => makeEl(tag), getElementById: (id) => byId[id] || null };
 global.window = { crit: {} };
 
 const response = require('../crit-response.js');
@@ -35,6 +46,11 @@ const response = require('../crit-response.js');
 function texts(el) {
   return [el.textContent, ...el.children.flatMap(texts)].filter(Boolean);
 }
+
+test('STATES are listed Approve, Request changes, Comment with A/R/C keys', () => {
+  assert.deepEqual(response.STATES.map((st) => st.label), ['Approve', 'Request changes', 'Comment']);
+  assert.deepEqual(response.STATES.map((st) => st.key), ['a', 'r', 'c']);
+});
 
 test('stateLabel uses GitHub-style labels', () => {
   assert.equal(response.stateLabel('commented'), 'Comment');
@@ -67,17 +83,25 @@ test('newestFirst does not mutate its input', () => {
   assert.deepEqual(response.newestFirst(null), []);
 });
 
-test('buildHistoryItem renders state badge, text, origin and summary', () => {
+test('buildHistoryItem renders icon, author first, verb, round, origin and summary', () => {
   const li = response.buildHistoryItem({
     id: 'resp_1', state: 'changes_requested', author: 'Ana', review_round: 2, body: 'Fix the tests', origin: 'web',
   });
   assert.equal(li.className, 'crit-response-item crit-response-item--changes_requested');
   assert.equal(li.dataset.responseId, 'resp_1');
-  const all = texts(li);
-  assert.ok(all.includes('Request changes'));
-  assert.ok(all.includes('Ana requested changes round 2'));
-  assert.ok(all.includes('web'));
-  assert.ok(all.includes('Fix the tests'));
+  assert.equal(li.children[0].tagName, 'svg');
+  const head = li.children[1];
+  assert.equal(head.className, 'crit-response-item-head');
+  const parts = head.children.filter((c) => c.nodeType !== 3);
+  assert.equal(texts(head).join(''), 'Ana requested changes round 2 via web');
+  assert.equal(parts[1].className, 'crit-response-verb crit-response-verb--changes_requested');
+  assert.equal(parts[3].title, 'Submitted on crit-web');
+  assert.equal(li.children[2].textContent, 'Fix the tests');
+});
+
+test('buildHistoryItem skips the body when the summary is empty', () => {
+  const li = response.buildHistoryItem({ id: 'r', state: 'approved', author: 'Bo' });
+  assert.equal(li.children.length, 2);
 });
 
 test('renderHistory hides an empty section and lists newest first', () => {
@@ -100,16 +124,78 @@ test('renderHistory hides an empty section and lists newest first', () => {
   assert.deepEqual(list.children.map((li) => li.dataset.responseId), ['b', 'a']);
 });
 
-test('bot badge renders only for service accounts', () => {
+test('appendAuthor wraps bots in the author unit and leaves people alone', () => {
   const card = require('../crit-comment-card.js');
-  assert.equal(card.buildBotBadge({ author: 'ana', author_type: 'user' }), null);
-  assert.equal(card.buildBotBadge(null), null);
-  const badge = card.buildBotBadge({ author: 'ci[bot]', author_type: 'service_account' });
-  assert.equal(badge.className, 'crit-author-badge crit-author-badge--bot');
-  assert.equal(badge.textContent, 'bot');
+  assert.equal(card.isBotAuthor({ author: 'ana', author_type: 'user' }), false);
+  assert.equal(card.isBotAuthor(null), false);
+  assert.equal(card.isBotAuthor({ author: 'lint-bot[bot]' }), true);
+  assert.equal(card.isBotAuthor({ author: 'Lint-Bot [BOT]' }), true);
+
+  const human = makeEl('div');
+  const name = makeEl('span');
+  name.textContent = '@ana';
+  card.appendAuthor(human, { author: 'ana' }, name, '@');
+  assert.deepEqual(human.children, [name]);
+
   const parent = makeEl('div');
-  card.appendBotBadge(parent, { author_type: 'identity' });
-  assert.equal(parent.children.length, 0);
-  card.appendBotBadge(parent, { author_type: 'service_account' });
-  assert.equal(parent.children.length, 1);
+  const chip = makeEl('span');
+  const unit = card.appendAuthor(parent, { author: 'lint-bot[bot]', author_type: 'service_account' }, chip, '@');
+  assert.equal(unit.className, 'crit-author crit-author--bot');
+  assert.equal(unit.title, 'lint-bot[bot] · service account');
+  assert.equal(chip.textContent, '@lint-bot');
+  assert.equal(unit.children[0], chip);
+  const label = unit.children[1];
+  assert.equal(label.className, 'crit-bot-label');
+  assert.equal(label.children[0].textContent, 'bot');
+  assert.equal(label.children[0].getAttribute('aria-hidden'), 'true');
+  assert.equal(label.children[1].className, 'crit-sr-only');
+  assert.equal(label.children[1].textContent, 'service account');
+
+  const spaced = makeEl('span');
+  card.appendAuthor(makeEl('div'), { author: 'ci agent [Bot]' }, spaced, '');
+  assert.equal(spaced.textContent, 'ci agent');
+});
+
+test('canSend: Approve always; Comment and Request changes need comments or a summary', () => {
+  assert.equal(response.canSend('approved', 0, ''), true);
+  assert.equal(response.canSend('commented', 0, '  '), false);
+  assert.equal(response.canSend('changes_requested', 0, ''), false);
+  assert.equal(response.canSend('commented', 2, ''), true);
+  assert.equal(response.canSend('changes_requested', 0, 'Fix it'), true);
+});
+
+test('isMac picks the key hint platform', () => {
+  assert.equal(response.isMac({ platform: 'MacIntel' }), true);
+  assert.equal(response.isMac({ platform: 'Win32' }), false);
+  assert.equal(response.isMac({ userAgent: 'iPhone' }), true);
+});
+
+test('setFinishButton renders the count, title and waiting state', () => {
+  const btn = makeEl('button');
+  const toggle = makeEl('button');
+  byId.responseToggle = toggle;
+
+  response.setFinishButton(btn, { pending: 3 });
+  assert.deepEqual(btn.children.map((c) => c.textContent), ['Finish review', '3', ', 3 pending comments']);
+  assert.equal(btn.children[1].hidden, false);
+  assert.equal(btn.title, 'Finish as Comment');
+  assert.equal(btn.getAttribute('aria-disabled'), null);
+
+  response.setFinishButton(btn, { pending: 0 });
+  assert.deepEqual(btn.children.map((c) => c.textContent), ['Finish review', '0']);
+  assert.equal(btn.children[1].hidden, true);
+  assert.equal(btn.title, 'Finish as Approve');
+
+  response.setFinishButton(btn, { waiting: true });
+  assert.equal(btn.children[0].className, 'crit-response-spinner');
+  assert.equal(btn.children[1].textContent, 'Waiting for agent');
+  assert.equal(btn.getAttribute('aria-disabled'), 'true');
+  assert.equal(toggle.getAttribute('aria-disabled'), 'true');
+  assert.equal(btn.disabled, false);
+
+  btn.dataset.promptTrustTitle = 'Review project prompts before finishing';
+  response.setFinishButton(btn, { pending: 1 });
+  assert.equal(btn.title, 'Review project prompts before finishing');
+  assert.equal(toggle.getAttribute('aria-disabled'), null);
+  delete byId.responseToggle;
 });

@@ -54,8 +54,8 @@ test.describe('Multi-Round — File Mode — Frontend', () => {
     await expect(page.locator('.settings-overlay')).not.toHaveClass(/active/);
 
     await page.locator('#finishBtn').click();
-    // "Waiting..." is set after the clipboard step, so a copy would have happened by now.
-    await expect(page.locator('#finishBtn')).toHaveText('Waiting...');
+    // "Waiting for agent" is set after the clipboard step, so a copy would have happened by now.
+    await expect(page.locator('#finishBtn')).toContainText('Waiting for agent');
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('untouched');
   });
 
@@ -73,11 +73,11 @@ test.describe('Multi-Round — File Mode — Frontend', () => {
     await expect(page.locator('.settings-overlay')).not.toHaveClass(/active/);
 
     await page.locator('#finishBtn').click();
-    await expect(page.locator('#finishBtn')).toHaveText('Waiting...');
+    await expect(page.locator('#finishBtn')).toContainText('Waiting for agent');
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('Auto copy on test');
   });
 
-  test('a triple click on Finish Review finishes once', async ({ page, request }) => {
+  test('a triple click on Finish review finishes once', async ({ page, request }) => {
     await addComment(request, await getTestFilePath(request), 1, 'Triple click test');
     await loadPage(page);
     let finishes = 0;
@@ -89,7 +89,7 @@ test.describe('Multi-Round — File Mode — Frontend', () => {
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { clickCount: 3 });
 
     await expect(page.locator('#waitingOverlay')).toHaveClass(/active/);
-    await expect(page.locator('#finishBtn')).toHaveText('Waiting...');
+    await expect(page.locator('#finishBtn')).toContainText('Waiting for agent');
     expect(finishes).toBe(1);
   });
 
@@ -104,7 +104,7 @@ test.describe('Multi-Round — File Mode — Frontend', () => {
     await expect(overlay).toHaveClass(/active/);
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await expect(overlay).toHaveClass(/active/);
-    await expect(page.locator('#finishBtn')).toHaveText('Waiting...');
+    await expect(page.locator('#finishBtn')).toContainText('Waiting for agent');
 
     // A deliberate backdrop click later still goes back to editing.
     await page.waitForTimeout(1_200);
@@ -119,12 +119,19 @@ test.describe('Multi-Round — File Mode — Frontend', () => {
     await page.locator('#finishBtn').click();
     const overlay = page.locator('#waitingOverlay');
     await expect(overlay).toHaveClass(/active/);
+    const finishBtn = page.locator('#finishBtn');
+    // Waiting keeps both halves focusable: aria-disabled, not disabled.
+    await expect(finishBtn).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.locator('#responseToggle')).toHaveAttribute('aria-disabled', 'true');
+    await expect(finishBtn.locator('.crit-response-spinner')).toHaveCount(1);
 
     await request.post('/api/round-complete');
     await expect(overlay).not.toHaveClass(/active/, { timeout: 5_000 });
 
-    const finishBtn = page.locator('#finishBtn');
-    await expect(finishBtn).toHaveText('Finish Review');
+    await expect(finishBtn).toHaveAttribute('title', 'Finish as Comment');
+    await expect(finishBtn).not.toHaveAttribute('aria-disabled');
+    await expect(page.locator('#responseToggle')).not.toHaveAttribute('aria-disabled');
+    await expect(finishBtn.locator('.crit-response-counter')).toHaveText('1');
     await expect(finishBtn).toBeEnabled();
   });
 });

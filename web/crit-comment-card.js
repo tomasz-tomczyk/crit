@@ -101,8 +101,7 @@
       var authorBadge = document.createElement('span');
       authorBadge.className = 'comment-author-badge author-color-' + authorColorIndex(comment.author);
       authorBadge.textContent = '@' + comment.author;
-      headerLeft.appendChild(authorBadge);
-      appendBotBadge(headerLeft, comment);
+      appendAuthor(headerLeft, comment, authorBadge, '@');
     }
     if (comment.review_round >= 1) {
       var roundBadge = document.createElement('span');
@@ -271,30 +270,49 @@
     return { wrapper: wrapper, card: card, actions: actions };
   }
 
-  // buildBotBadge returns the "bot" badge shown after an author's name when
-  // the comment or reply was written by a service account (crit-web sends
-  // author_type "service_account"), or null for anyone else. Local crit has
-  // no service accounts; the badge renders for comments pulled from crit-web.
-  // Markup is shared with crit-web: <span class="crit-author-badge
-  // crit-author-badge--bot" title="Service account">bot</span>.
-  function buildBotBadge(entity) {
-    if (!entity || entity.author_type !== 'service_account') return null;
-    var badge = document.createElement('span');
-    badge.className = 'crit-author-badge crit-author-badge--bot';
-    badge.title = 'Service account';
-    badge.textContent = 'bot';
-    return badge;
+  // isBotAuthor: a service account wrote it. crit-web sends author_type
+  // "service_account"; the login also ends in "[bot]" (any case), the same rule as crit-web.
+  function isBotAuthor(entity) {
+    if (!entity) return false;
+    return entity.author_type === 'service_account' || /\[bot\]$/i.test(entity.author || '');
   }
 
-  // appendBotBadge appends buildBotBadge(entity) to parent when there is one.
-  function appendBotBadge(parent, entity) {
-    var badge = buildBotBadge(entity);
-    if (badge) parent.appendChild(badge);
+  // appendAuthor appends the author's name element to parent. For a bot it
+  // wraps the name in the shared author unit: the visible name drops the
+  // "[bot]" suffix (prefix is "@" for name chips), a "bot" label follows, and
+  // the full login stays in the title. Markup shared with crit-web:
+  // <span class="crit-author crit-author--bot" title="x[bot] · service account">
+  //   NAME<span class="crit-bot-label"><span aria-hidden="true">bot</span>
+  //   <span class="crit-sr-only">service account</span></span></span>
+  function appendAuthor(parent, entity, nameEl, prefix) {
+    if (!isBotAuthor(entity)) {
+      parent.appendChild(nameEl);
+      return nameEl;
+    }
+    var login = String(entity.author || '');
+    nameEl.textContent = (prefix || '') + login.replace(/\s*\[bot\]$/i, '');
+    var unit = document.createElement('span');
+    unit.className = 'crit-author crit-author--bot';
+    unit.title = login + ' · service account';
+    var label = document.createElement('span');
+    label.className = 'crit-bot-label';
+    var visible = document.createElement('span');
+    visible.setAttribute('aria-hidden', 'true');
+    visible.textContent = 'bot';
+    var sr = document.createElement('span');
+    sr.className = 'crit-sr-only';
+    sr.textContent = 'service account';
+    label.appendChild(visible);
+    label.appendChild(sr);
+    unit.appendChild(nameEl);
+    unit.appendChild(label);
+    parent.appendChild(unit);
+    return unit;
   }
 
   return {
     buildCommentCard: buildCommentCard,
-    buildBotBadge: buildBotBadge,
-    appendBotBadge: appendBotBadge,
+    isBotAuthor: isBotAuthor,
+    appendAuthor: appendAuthor,
   };
 });

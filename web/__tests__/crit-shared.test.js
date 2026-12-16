@@ -29,26 +29,25 @@ test('escapeHTML returns empty string for null/undefined', () => {
 });
 
 test('applyProjectPromptTrustUI keeps finish button enabled so trust dialog can open', () => {
-  const btn = { disabled: false, textContent: 'Approve', title: '' };
+  const btn = { disabled: false, title: 'Finish as Approve', dataset: { finishTitle: 'Finish as Approve' } };
   shared.applyProjectPromptTrustUI({ project_prompts_untrusted: true }, btn);
   assert.equal(btn.disabled, false);
   assert.equal(btn.title, 'Review project prompts before finishing');
+  assert.equal(btn.dataset.promptTrustTitle, 'Review project prompts before finishing');
   shared.applyProjectPromptTrustUI({ project_prompts_untrusted: false }, btn);
   assert.equal(btn.disabled, false);
-  assert.equal(btn.title, '');
+  assert.equal(btn.title, 'Finish as Approve');
+  assert.equal(btn.dataset.promptTrustTitle, undefined);
 });
 
-test('applyProjectPromptTrustUI does not re-enable while waiting', () => {
-  const btn = { disabled: true, textContent: 'Waiting...', title: 'Trust project prompts before finishing' };
+test('applyProjectPromptTrustUI leaves the waiting state (aria-disabled) alone', () => {
+  const attrs = { 'aria-disabled': 'true' };
+  const btn = {
+    disabled: false, title: '', dataset: {},
+    getAttribute: (k) => attrs[k], setAttribute: (k, v) => { attrs[k] = v; }, removeAttribute: (k) => { delete attrs[k]; },
+  };
   shared.applyProjectPromptTrustUI({ project_prompts_untrusted: false }, btn);
-  assert.equal(btn.disabled, true);
-});
-
-test('applyProjectPromptTrustUI keeps waiting button disabled when prompts become untrusted', () => {
-  const btn = { disabled: true, textContent: 'Waiting...', title: '' };
-  shared.applyProjectPromptTrustUI({ project_prompts_untrusted: true }, btn);
-  assert.equal(btn.disabled, true);
-  assert.equal(btn.title, 'Review project prompts before finishing');
+  assert.equal(attrs['aria-disabled'], 'true');
 });
 
 test('getCookie reads document.cookie and URL-decodes the value', () => {

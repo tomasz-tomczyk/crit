@@ -2,22 +2,25 @@ import { test, expect } from '@playwright/test';
 import { clearAllComments, loadPage, mdSection, switchToDocumentView, addComment, getMdPath, resolveComment } from './helpers';
 
 // ============================================================
-// Approve Button — Finish/Approve text reacts to resolve state
-// Regression test for issue #156: unresolving a comment did not
-// switch the button from "Approve" back to "Finish Review".
+// Finish review button — the default verdict (title) and open-comment
+// count react to resolve state. Regression test for issue #156:
+// unresolving a comment did not switch the default back from Approve.
 // ============================================================
-test.describe('Approve Button Text', () => {
+test.describe('Finish review default verdict', () => {
   test.beforeEach(async ({ request }) => {
     await clearAllComments(request);
   });
 
-  test('shows Approve on load when all comments are resolved, and Finish Review after unresolving', async ({ page, request }) => {
+  test('defaults to Approve when all comments are resolved, and to Comment after unresolving', async ({ page, request }) => {
     const mdPath = await getMdPath(request);
     const comment = await addComment(request, mdPath, 1, 'Fix this bug');
     await resolveComment(request, mdPath, comment.id);
 
     await loadPage(page);
-    await expect(page.locator('#finishBtn')).toHaveText('Approve');
+    const finishBtn = page.locator('#finishBtn');
+    await expect(finishBtn).toHaveAttribute('title', 'Finish as Approve');
+    await expect(finishBtn.locator('.crit-response-button-label')).toHaveText('Finish review');
+    await expect(finishBtn.locator('.crit-response-counter')).toBeHidden();
 
     // Switch to document view to access comment card
     await switchToDocumentView(page);
@@ -28,7 +31,9 @@ test.describe('Approve Button Text', () => {
     await section.locator('.comment-card').hover();
     await section.locator('.comment-actions button[title="Unresolve"]').click();
 
-    await expect(page.locator('#finishBtn')).toHaveText('Finish Review');
+    await expect(finishBtn).toHaveAttribute('title', 'Finish as Comment');
+    await expect(finishBtn.locator('.crit-response-counter')).toHaveText('1');
+    await expect(finishBtn.locator('.crit-sr-only')).toHaveText(', 1 pending comment');
   });
 
   test('Approve only when every comment is resolved', async ({ page, request }) => {
@@ -38,8 +43,9 @@ test.describe('Approve Button Text', () => {
 
     await loadPage(page);
 
-    // Unresolved comments — should say "Finish Review"
-    await expect(page.locator('#finishBtn')).toHaveText('Finish Review');
+    // Unresolved comments — defaults to Comment
+    await expect(page.locator('#finishBtn')).toHaveAttribute('title', 'Finish as Comment');
+    await expect(page.locator('#finishBtn .crit-response-counter')).toHaveText('2');
 
     await switchToDocumentView(page);
     const section = await mdSection(page);
@@ -53,8 +59,8 @@ test.describe('Approve Button Text', () => {
     // Wait for the resolve to take effect: c1 should become a resolved collapsed card
     await expect(section.locator('.comment-card.collapsed')).toHaveCount(1);
 
-    // One unresolved remains — still "Finish Review"
-    await expect(page.locator('#finishBtn')).toHaveText('Finish Review');
+    // One unresolved remains — still Comment
+    await expect(page.locator('#finishBtn')).toHaveAttribute('title', 'Finish as Comment');
 
     // Resolve the second comment — now only one non-collapsed card remains
     const secondCard = section.locator('.comment-card:not(.collapsed)');
@@ -62,8 +68,8 @@ test.describe('Approve Button Text', () => {
     await secondCard.hover();
     await secondCard.locator('.comment-actions button[title="Resolve"]').click();
 
-    // All resolved — should say "Approve"
-    await expect(page.locator('#finishBtn')).toHaveText('Approve');
+    // All resolved — defaults to Approve
+    await expect(page.locator('#finishBtn')).toHaveAttribute('title', 'Finish as Approve');
 
     // Unresolve the first comment: expand it first, then unresolve
     const collapsedCards = section.locator('.comment-card.collapsed');
@@ -73,8 +79,8 @@ test.describe('Approve Button Text', () => {
     await expandedCard.hover();
     await expandedCard.locator('.comment-actions button[title="Unresolve"]').click();
 
-    // Back to "Finish Review"
-    await expect(page.locator('#finishBtn')).toHaveText('Finish Review');
+    // Back to Comment
+    await expect(page.locator('#finishBtn')).toHaveAttribute('title', 'Finish as Comment');
   });
 });
 

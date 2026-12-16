@@ -6090,8 +6090,7 @@
         const replyAuthorBadge = document.createElement('span');
         replyAuthorBadge.className = 'comment-author-badge author-color-' + authorColorIndex(reply.author);
         replyAuthorBadge.textContent = '@' + reply.author;
-        replyMeta.appendChild(replyAuthorBadge);
-        window.crit.commentCard.appendBotBadge(replyMeta, reply);
+        window.crit.commentCard.appendAuthor(replyMeta, reply, replyAuthorBadge, '@');
       }
       const replyTime = document.createElement('span');
       replyTime.className = 'reply-time';
@@ -7182,7 +7181,7 @@
     if (uiState === 'reviewing') {
       const openTotal = unresolved + hiddenUnresolved;
       const finishBtn = document.getElementById('finishBtn');
-      finishBtn.textContent = openTotal === 0 ? 'Approve' : 'Finish Review';
+      window.crit.response.setFinishButton(finishBtn, { pending: openTotal });
       window.crit.shared.lockFinishBtnIfStopped(finishBtn);
     }
   }
@@ -7682,17 +7681,13 @@
         }
         unresolvedComments += reviewComments.filter(function(c) { return !c.resolved; }).length;
         unresolvedComments += hiddenUnresolved;
-        finishBtn.textContent = unresolvedComments === 0 ? 'Approve' : 'Finish Review';
-        finishBtn.disabled = false;
-        finishBtn.classList.add('btn-primary');
+        window.crit.response.setFinishButton(finishBtn, { pending: unresolvedComments });
         document.getElementById('waitingEdits').textContent = '';
         waitingOverlay.classList.remove('active');
         window.crit.shared.lockFinishBtnIfStopped(finishBtn);
         break;
       case 'waiting':
-        finishBtn.textContent = 'Waiting...';
-        finishBtn.disabled = true;
-        finishBtn.classList.remove('btn-primary');
+        window.crit.response.setFinishButton(finishBtn, { waiting: true });
         window.crit.shared.lockFinishBtnIfStopped(finishBtn);
         document.getElementById('waitingEdits').textContent = '';
         document.getElementById('promptCopyRow').style.display = '';

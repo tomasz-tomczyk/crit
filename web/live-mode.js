@@ -987,7 +987,8 @@
 
   // Finish Review (parity with code-review's finish flow)
   //
-  // - finishBtn text reflects unresolved count (Approve when 0, else Finish Review)
+  // - finishBtn shows the open-comment count; the default verdict is Approve
+  //   when 0, else Comment
   // - "no changes this round" warns when all unresolved comments were carried
   //   forward and the user hasn't acted this round
   // - waitingOverlay + clipboard + back-to-editing reuse the existing modal
@@ -1001,9 +1002,7 @@
     for (var i = 0; i < all.length; i++) {
       if (all[i] && !all[i].resolved) unresolved++;
     }
-    btn.textContent = unresolved === 0 ? 'Approve' : 'Finish Review';
-    btn.disabled = false;
-    btn.classList.add('btn-primary');
+    window.crit.response.setFinishButton(btn, { pending: unresolved });
     shared.lockFinishBtnIfStopped(btn);
   }
   registerPanelRefresh(updateFinishBtn);
@@ -1018,19 +1017,13 @@
       // round arriving) must kill any auto-close countdown — otherwise it
       // keeps ticking behind the dismissed overlay and closes the tab.
       shared.clearAutoCloseTimers();
-      if (btn) {
-        btn.disabled = false;
-        btn.classList.add('btn-primary');
-      }
       if (overlay) overlay.classList.remove('active');
       var edits = document.getElementById('waitingEdits');
       if (edits) edits.textContent = '';
       updateFinishBtn();
     } else if (s === 'waiting') {
       if (btn) {
-        btn.textContent = 'Waiting...';
-        btn.disabled = true;
-        btn.classList.remove('btn-primary');
+        window.crit.response.setFinishButton(btn, { waiting: true });
         shared.lockFinishBtnIfStopped(btn);
       }
       var edits2 = document.getElementById('waitingEdits');

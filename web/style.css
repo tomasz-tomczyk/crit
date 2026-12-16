@@ -995,12 +995,7 @@ body {
 }
 .line-block.focused .line-gutter { background: var(--crit-line-focus-bg); }
 
-/* Visual line mode (Shift+V) in a rendered document: recolor the focused
-   block's left accent so it's clearly distinct from the default j/k cursor,
-   signalling that j/k now extends the selection. Uses a dedicated
-   --crit-visual-accent so we don't conflate it with --crit-orange
-   (modified-line indicator) or --crit-yellow (modified-file badges). Diffs
-   show the visual range with Pierre's line selection. */
+/* Visual line mode (Shift+V) in a rendered document */
 body.visual-mode .line-block.focused {
   box-shadow: inset 3px 0 0 var(--crit-visual-accent);
 }
@@ -1093,13 +1088,7 @@ body.visual-mode .line-block.focused {
 /* During drag */
 body.dragging { user-select: none; cursor: grabbing; }
 
-/* Desktop only: reveal the blue + button on hover or while dragging.
-   These rules live inside @media (pointer: fine) because the touch
-   affordance is the ::before `+` prefix on .line-num (F3), and the
-   blue button must NOT render at all on touch (see the .line-add base
-   rule below — display:none by default, display:flex only on desktop).
-   Without this guard, touch tap can briefly flash the blue button while
-   .drag-endpoint is set during the pointerdown -> form-render gap. */
+/* Desktop only: reveal the blue + button on hover or while dragging */
 @media (pointer: fine) {
   .line-comment-gutter:hover .line-add { opacity: 1; pointer-events: auto; }
   body.dragging .line-comment-gutter.drag-endpoint .line-add { opacity: 1; pointer-events: none; }
@@ -1168,13 +1157,7 @@ body.dragging { user-select: none; cursor: grabbing; }
 }
 
 /* ===== Markdown Styles ===== */
-/* Heading/paragraph top spacing lives on the .line-block row (see the
-   .line-block:has(...) rules below), NOT as margin-top on the heading itself.
-   A margin-top here would push the rendered text down inside the flex row
-   while the gutter line-number stays pinned at the row top (align-items:
-   flex-start), misaligning the number with its text (#631). Putting the
-   spacing on the row moves number and text down together, keeping them
-   aligned while preserving the breathing room above the block. */
+/* Heading/paragraph top spacing lives on the .line-block row (see the .line-block:has(...) rules below) */
 .line-content h1,
 .line-content h2,
 .line-content h3,
@@ -1359,13 +1342,7 @@ body.dragging { user-select: none; cursor: grabbing; }
   max-width: 100%;
   height: auto;
 }
-/* Mermaid lays an HTML label out on one line and wraps it only when it
-   measures exactly its wrapping width, which fractional display scaling
-   misses: the label is then cut off at the box edge (#1203). Wrapping always
-   gives the layout Mermaid picks at 100% scaling. `normal` rather than
-   Mermaid's `break-spaces` keeps unwrapped labels the size they were before.
-   The selector also matches Mermaid's scratch copy, so the box is sized for
-   the wrapped label. */
+/* Mermaid lays an HTML label out on one line and wraps it only when it measures exactly its wrapping width */
 svg[id^="crit-mermaid-"] foreignObject > div {
   display: table !important;
   white-space: normal !important;
@@ -1858,6 +1835,7 @@ svg[id^="crit-mermaid-"] foreignObject > div {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 8px 14px;
   background: var(--crit-brand-subtle);
   border-bottom: 1px solid var(--crit-border);
@@ -1865,10 +1843,13 @@ svg[id^="crit-mermaid-"] foreignObject > div {
   color: var(--crit-editor-fg-muted);
 }
 
+/* Long names: headers wrap, the name truncates, a bot label never shrinks */
 .comment-header-left {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 4px 10px;
+  min-width: 0;
 }
 
 .comment-author-badge {
@@ -2125,8 +2106,10 @@ mark.quote-highlight:not([data-comment-id^="draft-"]) { cursor: pointer; }
 
 .reply-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
+  min-width: 0;
 }
 
 .reply-time {
@@ -4268,15 +4251,7 @@ html[data-theme="light"] .updates-agent-icon-light { display: block !important; 
 .main-layout {
   display: flex;
   min-height: calc(100vh - var(--header-height, 49px));
-  /* Clip the comments panel when it slides past the right edge (margin-right:-W).
-     Without this the off-canvas box extends scrollWidth and shows a horizontal
-     scrollbar. clip (not hidden) avoids creating a scroll container that can
-     break position:sticky descendants.
-     Clip BOTH axes: single-axis overflow-x: clip on an element this tall makes
-     Chrome stop painting and hit-testing everything below ~4,194,304px (2^22)
-     of the document — the whole page below the header, sticky sidebar
-     included, goes white on 2k+ file reviews. The vertical clip is free here:
-     .main-layout ends where the page does. */
+  /* Clip the comments panel when it slides past the right edge (margin-right:-W) */
   overflow: clip;
 }
 .main-content {
@@ -4313,13 +4288,7 @@ html[data-theme="light"] .updates-agent-icon-light { display: block !important; 
   background: var(--crit-brand);
   outline: none;
 }
-/* Comments panel collapsed — slide off the right edge.
-   margin-right:-W zeros the flex contribution so main-content expands, and
-   parks the box past the container's right edge (mirrored by the file tree's
-   margin-left:-W on the left). .main-layout { overflow: clip } prevents that
-   off-canvas box from creating a page scrollbar.
-   (margin-left:-W was tried first; it collapses space without moving the panel,
-   so there was nothing to animate.) */
+/* Comments panel collapsed — slide off the right edge */
 .comments-panel-hidden {
   margin-right: calc(-1 * var(--comments-panel-width, 480px));
   visibility: hidden;
@@ -4345,13 +4314,7 @@ body.sidebar-resizing * {
 }
 
 /* ===== File Tree Sidebar ===== */
-/* Collapsed via the header toggle: a negative margin equal to the panel's own
-   width pulls it off the left edge, so animating that one property slides the
-   panel out and expands the content in lockstep. --file-tree-width is written
-   by app.js from the measured width, so the distance tracks a user-resized
-   sidebar. `visibility` is in the transition list on purpose: it interpolates
-   discretely, so the panel stays visible for the whole slide out and reappears
-   instantly on the way back — and once hidden it's out of the tab order. */
+/* Collapsed via the header toggle: a negative margin equal to the panel's own width pulls it off the left edge */
 body.file-tree-collapsed .file-tree-panel {
   margin-left: calc(-1 * var(--file-tree-width, 280px));
   visibility: hidden;
@@ -5767,13 +5730,7 @@ html[data-theme="light"] .toggle-btn.active {
   display: none;
 }
 
-/* ===== Mini Toast =====
-   Host is a single fixed container; toasts stack inside. Both code-review
-   (app.js) and live-mode (live-mode.js) feed this via
-   crit.shared.showToast(). Modifier classes (.mini-toast--info / --error /
-   --success) are reserved; default styling is shared. Exit cleanup is
-   transitionend-driven in JS — see frontend-js.md (no .remove() on elements
-   with CSS exit animations). */
+/* Mini Toast */
 .mini-toast-host {
   position: fixed;
   bottom: 24px;
@@ -6670,25 +6627,11 @@ body.pierre-review .review-conversation:not([data-doc-layout="centered"]) { marg
   .header-context { display: none !important; }
   .base-branch-picker { display: none !important; }
 
-  /* Chrome on mobile computes viewport width from getBoundingClientRect() of
-     all descendants, including those inside overflow:clip containers. A
-     wrapping inline <span> (e.g. a syntax token) has a bounding rect that is
-     the union of all its line boxes — so a span that starts at column 10 and
-     wraps at column 80 reports right:80 even though its container clips at
-     column 40. Converting these spans to inline-block + max-width:100% +
-     overflow:hidden constrains each span's bounding rect to its container,
-     which stops Chrome from expanding the scrollable viewport. */
+  /* Chrome on mobile computes viewport width from getBoundingClientRect() of all descendants */
   .diff-view,
   .diff-view-unified { overflow-x: auto; }
 
-  /* File header on mobile: two-row layout.
-     Row 1: [chevron] [icon] [name ………………] [comment-btn]
-     Row 2:           [toggle] ……………… [badge] [+/- stats]
-     Row 2 is indented past the chevron and aligned with the icon. Hide the
-     "Viewed" checkbox whose margin-left:auto would otherwise consume all
-     remaining flex space and crush the filename. Override the base 10px
-     gap on the wrap axis so row 2 sits tight under row 1 (the base gap is
-     fine as column-gap for inline spacing within each row). */
+  /* File header on mobile: two-row layout */
   .file-header { flex-wrap: wrap; row-gap: 2px; }
   .file-header-viewed { display: none; }
 
@@ -6824,12 +6767,7 @@ body.pierre-review .review-conversation:not([data-doc-layout="centered"]) { marg
   }
 }
 
-/* F3: add-comment affordance for touch in rendered documents.
-   On desktop the affordance is the `+` (.line-add) revealed on row hover.
-   Touch devices never fire hover, so a `+` prefix sits before each
-   commentable .line-num as an inline ::before; display:inline-block +
-   width:1.2ch reserves a fixed slot so the glyph sits flush before the
-   digit. Pierre diffs get the same cue through PIERRE_UNSAFE_CSS (app.js). */
+/* F3: add-comment affordance for touch in rendered documents */
 @media (pointer: coarse) {
   .line-num::before {
     content: '+';
@@ -6853,21 +6791,9 @@ body.pierre-review .review-conversation:not([data-doc-layout="centered"]) { marg
   .line-comment-gutter { touch-action: none; }
 }
 
-/* ============================================================
-   Story mode — rail + overview/chapter/support views.
-   Design target: crit-meta story-chapters/linear.html mockup.
-   All colors via --crit-* / --crit-l-* / --crit-story-* tokens
-   (theme.css, 4 blocks). Only shown when session.story present;
-   #storyRoot is display:none otherwise → zero flat-view regression.
-   ============================================================ */
+/* Story mode — rail + overview/chapter/support views */
 #storyRoot { display: none; }
-/* Lock the story shell to the viewport so the content pane (#storyPane,
-   overflow-y:auto) is the scroll region — not the window. Without a bounded
-   height the flex row grows with content, the document overflows the viewport,
-   and the window becomes scrollable; a stray scroll (scroll-anchoring, an
-   animated scrollIntoView, focus) then leaves it a few px off the top on
-   chapter nav (see story.spec "resets scroll" — flaky only where content
-   overflows, e.g. CI). Bounding the row keeps scrolling inside the pane. */
+/* Lock the story shell to the viewport so the content pane (#storyPane, overflow-y:auto) is the scroll region */
 body.crit-story-active #storyRoot {
   display: flex;
   height: calc(100vh - var(--header-height, 49px));
@@ -7331,12 +7257,7 @@ button.file-header-chevron:focus-visible { outline: 2px solid var(--crit-brand);
 .pierre-document {
   word-break: normal;
 }
-/* File-level threads and the file form share one annotation cell above the
-   file. In diffs they start at the code column, like line comments, at
-   reading width. Block margins collapse between siblings, so this gives the
-   same space above, between and below them. In split diffs the cell is the
-   old side when the file has one, so they sit on the left. Outdated threads
-   follow the same horizontal layout, with no vertical margin. */
+/* File-level threads and the file form share one annotation cell above the file */
 .pierre-file-level,
 .outdated-diff-comments > .comment-block {
   max-width: var(--content-width);
@@ -7599,209 +7520,331 @@ button.file-header-chevron:focus-visible { outline: 2px solid var(--crit-brand);
   border-radius: var(--crit-r-sm);
 }
 
-/* ===== Finish dialog, response history, bot badge =====
-   Markup shared with crit-web's review page (crit-response-* and
-   crit-author-badge classes). */
-
-/* Split control: the one-click Finish button plus a toggle that opens the
-   Finish dialog with an explicit state and summary. */
-.crit-response-control {
-  display: inline-flex;
-  align-items: stretch;
+/* ===== Finish review control, dialog, response history, bot label =====
+   Shared with crit-web (crit-response-*, crit-author, crit-bot-label). */
+.crit-sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
 }
-.crit-response-control #finishBtn {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
+
+/* --- Verdict colour: one local custom property per state --- */
+.crit-response-state--approved, .crit-response-item--approved {
+  --crit-response-verdict: var(--crit-green);
+}
+.crit-response-state--changes_requested, .crit-response-item--changes_requested {
+  --crit-response-verdict: var(--crit-red);
+}
+.crit-response-state--commented, .crit-response-item--commented {
+  --crit-response-verdict: var(--crit-brand);
+}
+.crit-response-icon { display: block; flex: none; width: 16px; height: 16px; color: var(--crit-response-verdict); }
+.crit-response-icon-ink { stroke: var(--crit-response-icon-ink); }
+
+/* --- Keycap --- */
+.crit-response-kbd {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 18px; height: 18px; padding: 0 4px;
+  font: 500 11px/1 var(--crit-font-mono);
+  color: var(--crit-editor-fg-muted);
+  background: var(--crit-response-kbd-bg);
+  border: 1px solid var(--crit-response-kbd-border);
+  border-radius: var(--crit-r-sm);
+  white-space: nowrap;
+}
+
+/* --- Header control: split button (main = finish with default, caret = open dialog) --- */
+.crit-response-control { display: inline-flex; align-items: stretch; min-width: 0; }
+.crit-response-button {
+  display: inline-flex; align-items: center; gap: 6px;
+  white-space: nowrap;
+  border-top-right-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
 }
 .crit-response-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 8px;
-  margin-left: 1px;
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  padding-left: 8px; padding-right: 8px;
+  border-top-left-radius: 0 !important;
+  border-bottom-left-radius: 0 !important;
 }
-.crit-response-toggle:focus-visible { box-shadow: var(--crit-focus); }
-.crit-response-toggle:disabled { cursor: default; opacity: 0.6; }
+.btn.crit-response-toggle { border-left-color: color-mix(in srgb, var(--crit-fg-on-brand) 25%, transparent); }
+.crit-response-button:focus-visible, .crit-response-toggle:focus-visible { position: relative; z-index: 1; }
+.crit-response-counter {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 20px; height: 18px; padding: 0 6px;
+  /* Negative margin: the pill must not make the button (and header) taller */
+  margin: -2px 0;
+  font-size: 12px; font-weight: 500; line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--crit-fg-on-brand);
+  background: color-mix(in srgb, var(--crit-fg-on-brand) 22%, transparent);
+  border-radius: 2em;
+}
+.crit-response-counter[hidden] { display: none; }
 
+/* Waiting for the agent (crit local): both halves quiet and inert, still focusable */
+.btn.btn-primary.crit-response-button[aria-disabled="true"],
+.btn.btn-primary.crit-response-button[aria-disabled="true"]:hover,
+.btn.btn-primary.crit-response-toggle[aria-disabled="true"],
+.btn.btn-primary.crit-response-toggle[aria-disabled="true"]:hover {
+  cursor: default;
+  color: var(--crit-fg-secondary);
+  background: var(--crit-bg-elevated);
+  border-color: var(--crit-border);
+  box-shadow: none;
+}
+.btn.btn-primary.crit-response-toggle[aria-disabled="true"] { border-left-color: var(--crit-border); color: var(--crit-fg-muted); }
+.crit-response-spinner {
+  flex: none; width: 12px; height: 12px;
+  border: 2px solid var(--crit-border-strong);
+  border-top-color: var(--crit-brand);
+  border-radius: 50%;
+  animation: crit-response-spin 0.9s linear infinite;
+}
+@keyframes crit-response-spin { to { transform: rotate(360deg); } }
+
+/* --- Dialog --- */
 .crit-response-dialog {
-  margin: auto;
+  margin: 14vh auto auto;
   padding: 0;
-  width: 90vw;
-  max-width: 440px;
+  width: calc(100vw - 32px);
+  max-width: 480px;
+  max-height: calc(100vh - 28vh);
+  overflow: auto;
   background: var(--crit-bg-card);
   color: var(--crit-editor-fg);
-  border: 1px solid var(--crit-border);
-  border-radius: var(--crit-r-md);
-  box-shadow: var(--crit-shadow);
+  border: 1px solid var(--crit-border-strong);
+  border-radius: 10px;
+  box-shadow: var(--crit-response-shadow);
 }
-.crit-response-dialog::backdrop { background: var(--crit-overlay-bg); }
-.crit-response-form {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 20px;
+.crit-response-dialog::backdrop { background: var(--crit-response-backdrop); }
+@media (prefers-reduced-motion: no-preference) {
+  .crit-response-dialog:modal { animation: crit-response-in 160ms var(--crit-ease); }
 }
-.crit-response-heading {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--crit-editor-fg);
+@keyframes crit-response-in { from { opacity: 0; transform: translateY(-4px) scale(0.985); } to { opacity: 1; transform: none; } }
+.crit-response-form { display: flex; flex-direction: column; }
+
+/* Header: title + close, divider below */
+.crit-response-header {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 8px 10px 16px;
+  border-bottom: 1px solid var(--crit-border);
 }
-.crit-response-summary-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--crit-editor-fg-secondary);
+.crit-response-heading { flex: 1; font-size: 14px; font-weight: 600; color: var(--crit-fg-primary); }
+.crit-response-close {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; padding: 0;
+  color: var(--crit-editor-fg-muted); background: none; border: 0;
+  border-radius: var(--crit-r-md); cursor: pointer;
 }
-.crit-response-optional { font-weight: 400; color: var(--crit-editor-fg-muted); }
-.crit-response-summary {
-  width: 100%;
-  min-height: 80px;
-  resize: vertical;
-  padding: 8px 10px;
-  font-family: var(--crit-font-body);
-  font-size: 13px;
-  color: var(--crit-editor-fg);
-  background: var(--crit-editor-bg);
-  border: 1px solid var(--crit-border);
-  border-radius: var(--crit-r-sm);
-}
-.crit-response-summary:focus-visible { outline: none; box-shadow: var(--crit-focus); }
+.crit-response-close:hover { color: var(--crit-editor-fg); background: var(--crit-editor-bg-hover); }
+.crit-response-close:focus-visible { outline: none; box-shadow: var(--crit-focus); }
+
+/* Verdict list: native radios styled as a command list */
 .crit-response-states {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
+  display: flex; flex-direction: column; gap: 2px;
+  min-width: 0;
+  margin: 12px 0 0; padding: 0 8px 10px;
   border: 0;
 }
 .crit-response-states-legend {
-  margin-bottom: 4px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--crit-editor-fg-secondary);
+  padding: 0 8px 6px;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--crit-fg-muted);
 }
 .crit-response-state {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: var(--crit-r-sm);
+  position: relative;
+  display: grid;
+  grid-template-columns: 16px auto 1fr auto;
+  align-items: center;
+  column-gap: 10px;
+  min-height: 38px;
+  padding: 0 10px;
+  border-radius: var(--crit-r-md);
+  color: var(--crit-editor-fg-secondary);
   cursor: pointer;
+  transition: background-color var(--crit-dur-fast) var(--crit-ease), color var(--crit-dur-fast) var(--crit-ease);
 }
+.crit-response-state input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
 .crit-response-state:hover { background: var(--crit-editor-bg-hover); }
-.crit-response-state:has(input:checked) { background: var(--crit-brand-subtle); }
-.crit-response-state input { margin-top: 3px; accent-color: var(--crit-brand); }
-.crit-response-state input:focus-visible { box-shadow: var(--crit-focus); }
-.crit-response-state-text { display: flex; flex-direction: column; gap: 2px; }
-.crit-response-state-label { font-size: 13px; font-weight: 600; }
-.crit-response-state-hint { font-size: 12px; color: var(--crit-editor-fg-muted); }
+.crit-response-state:has(input:checked) {
+  color: var(--crit-fg-primary);
+  background: color-mix(in srgb, var(--crit-response-verdict) var(--crit-response-tint), transparent);
+}
+.crit-response-state:has(input:focus-visible) { box-shadow: inset 0 0 0 1px var(--crit-response-verdict), 0 0 0 1px var(--crit-response-verdict); }
+.crit-response-state-label { font-size: 13px; font-weight: 500; }
+.crit-response-state:has(input:checked) .crit-response-state-label { font-weight: 600; }
+.crit-response-state-hint { min-width: 0; font-size: 12px; color: var(--crit-editor-fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crit-response-state:has(input:checked) .crit-response-kbd { color: var(--crit-fg-primary); border-color: color-mix(in srgb, var(--crit-response-verdict) 45%, transparent); }
+.crit-response-state:has(input:disabled) { cursor: not-allowed; opacity: 0.45; }
+.crit-response-state:has(input:disabled):hover { background: none; }
+.crit-response-creator-note {
+  display: flex; align-items: center; gap: 8px;
+  margin: 4px 0 0; padding: 6px 10px;
+  font-size: 12px; color: var(--crit-editor-fg-muted);
+}
+.crit-response-creator-note svg { flex: none; }
+.crit-response-creator-note.is-flash { color: var(--crit-fg-primary); }
+@media (prefers-reduced-motion: no-preference) {
+  .crit-response-creator-note.is-flash { animation: crit-response-nudge 320ms var(--crit-ease); }
+}
+@keyframes crit-response-nudge { 0%, 100% { transform: none; } 30% { transform: translateX(3px); } 60% { transform: translateX(-2px); } }
+
+/* Summary */
+.crit-response-summary-wrap { padding: 8px 16px 14px; border-top: 1px solid var(--crit-border); }
+.crit-response-summary-label { display: flex; align-items: baseline; gap: 6px; padding: 6px 0; font-size: 12px; font-weight: 600; color: var(--crit-editor-fg-secondary); }
+.crit-response-optional { font-weight: 400; color: var(--crit-editor-fg-muted); }
+.crit-response-summary {
+  display: block; width: 100%; min-height: 64px;
+  resize: vertical;
+  padding: 8px 10px;
+  font: 13px/1.5 var(--crit-font-body);
+  color: var(--crit-editor-fg);
+  background: var(--crit-editor-bg);
+  border: 1px solid var(--crit-border);
+  border-radius: var(--crit-r-md);
+  transition: border-color var(--crit-dur-fast) var(--crit-ease);
+}
+.crit-response-summary::placeholder { color: var(--crit-fg-muted); }
+.crit-response-summary:focus-visible { outline: none; border-color: var(--crit-brand); box-shadow: 0 0 0 3px var(--crit-brand-subtle); }
+.crit-response-summary[aria-invalid="true"] { border-color: var(--crit-red); }
+.crit-response-error { margin-top: 6px; font-size: 12px; font-weight: 500; color: var(--crit-red); }
+.crit-response-error[hidden] { display: none; }
+
+/* Footer: submit only, right-aligned */
 .crit-response-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
+  display: flex; align-items: center; justify-content: flex-end;
+  padding: 10px 12px;
+  background: var(--crit-bg-page);
+  border-top: 1px solid var(--crit-border);
+}
+.crit-response-submit {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 6px 8px 6px 12px;
+  white-space: nowrap;
+}
+.crit-response-submit .crit-response-kbd {
+  color: color-mix(in srgb, var(--crit-fg-on-brand) 85%, transparent);
+  background: color-mix(in srgb, var(--crit-fg-on-brand) 14%, transparent);
+  border-color: color-mix(in srgb, var(--crit-fg-on-brand) 18%, transparent);
 }
 
-/* Response history at the top of the comments panel. */
+/* --- Response history: icon timeline --- */
 .crit-response-history {
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--crit-border);
   flex-shrink: 0;
   max-height: 30vh;
   overflow-y: auto;
+  padding: 12px 16px 6px;
+  border-bottom: 1px solid var(--crit-border);
 }
 .crit-response-history[hidden] { display: none; }
 .crit-response-history-heading {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 6px;
-  font-size: 12px;
-  font-weight: 600;
+  display: flex; align-items: center; gap: 6px;
+  margin-bottom: 8px;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--crit-fg-muted);
+}
+.crit-response-history-count { font-family: var(--crit-font-mono); font-weight: 500; letter-spacing: 0; }
+.crit-response-list { position: relative; margin: 0; padding: 0; list-style: none; }
+.crit-response-item {
+  position: relative;
+  display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: 10px;
+  padding-bottom: 12px;
+}
+.crit-response-item:not(:last-child)::before {
+  content: ""; position: absolute; left: 7.5px; top: 20px; bottom: 2px; width: 1px;
+  background: var(--crit-border-strong);
+}
+.crit-response-item .crit-response-icon { margin-top: 1px; }
+.crit-response-item-head {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px;
+  min-width: 0;
+  font-size: 12px; line-height: 18px;
   color: var(--crit-editor-fg-secondary);
 }
-.crit-response-history-count {
-  font-family: var(--crit-font-mono);
-  font-weight: 500;
-  color: var(--crit-editor-fg-muted);
-}
-.crit-response-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.crit-response-item-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--crit-editor-fg);
-}
-.crit-response-state-badge {
-  padding: 1px 7px;
-  font-size: 11px;
+.crit-response-verb { color: var(--crit-editor-fg-secondary); }
+.crit-response-verb--approved,
+.crit-response-verb--changes_requested {
   font-weight: 600;
-  border: 1px solid currentcolor;
-  border-radius: 10px;
+  color: var(--crit-response-verdict);
   white-space: nowrap;
 }
-.crit-response-state-badge--approved { color: var(--crit-green); }
-.crit-response-state-badge--changes_requested { color: var(--crit-red); }
-.crit-response-state-badge--commented { color: var(--crit-editor-fg-muted); }
-.crit-response-origin,
-.crit-response-time {
-  font-size: 11px;
-  color: var(--crit-editor-fg-muted);
-}
+.crit-response-round { font-family: var(--crit-font-mono); font-size: 11px; color: var(--crit-editor-fg-muted); white-space: nowrap; }
+.crit-response-origin, .crit-response-time { font-size: 11px; color: var(--crit-editor-fg-muted); white-space: nowrap; }
+.crit-response-time { margin-left: auto; font-variant-numeric: tabular-nums; }
 .crit-response-body {
-  margin: 4px 0 0;
-  font-size: 12px;
+  grid-column: 2;
+  margin: 3px 0 0;
+  font-size: 12px; line-height: 1.5;
   color: var(--crit-editor-fg-secondary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .crit-response-item.is-new { animation: crit-response-slide 260ms var(--crit-ease); }
+}
+@keyframes crit-response-slide { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 
-/* "bot" next to a service account's name (comments pulled from crit-web). */
-.crit-author-badge--bot {
-  padding: 0 5px;
-  font-family: var(--crit-font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--crit-editor-fg-secondary);
-  background: var(--crit-editor-bg-elevated);
-  border: 1px solid var(--crit-border);
-  border-radius: var(--crit-r-sm);
+/* --- Author + bot label (all contexts) --- */
+.crit-author {
+  display: inline-flex; align-items: center; gap: 5px;
+  min-width: 0; max-width: 100%;
+  vertical-align: middle;
+}
+.crit-author > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crit-author-name { font-weight: 600; color: var(--crit-fg-primary); }
+.crit-bot-label {
+  flex-shrink: 0;
+  display: inline-flex; align-items: center;
+  height: 18px; padding: 0 7px;
+  font: 500 11px/1 var(--crit-font-body);
+  color: var(--crit-bot-label-fg);
+  background: transparent;
+  border: 1px solid var(--crit-bot-label-border);
+  border-radius: 9999px;
   white-space: nowrap;
 }
+.crit-response-item-head .crit-bot-label { height: 16px; padding: 0 6px; font-size: 10.5px; }
+/* Square corners for bot name chips; people stay round */
+.crit-author--bot .comment-author-badge { border-radius: var(--crit-r-sm); }
 
+/* --- Reduced motion --- */
+@media (prefers-reduced-motion: reduce) {
+  .crit-response-spinner { animation: none; border-color: var(--crit-brand); border-right-color: transparent; }
+}
+
+/* --- Mobile (both products) --- */
 @media (max-width: 768px) {
   /* Fit 375px: the viewed count wraps first, then the label truncates. */
   .header-left { gap: 6px; }
   .header-right { gap: 6px; min-width: 0; }
   .header-right .viewed-count { flex-shrink: 10000; }
-  .crit-response-control { min-width: 0; }
-  .crit-response-control #finishBtn { min-width: 44px; padding: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-  /* Bottom sheet on phones. */
-  .crit-response-dialog {
-    width: 100%;
-    max-width: none;
-    margin: auto 0 0;
-    border-radius: var(--crit-r-md) var(--crit-r-md) 0 0;
+  /* min-width: 0 alone would let the control collapse under its buttons. */
+  .crit-response-control { min-width: 74px; }
+  .crit-response-control #finishBtn { min-width: 44px; padding: 8px; overflow: hidden; }
+  .crit-response-button-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .crit-response-dialog:modal {
+    inset: auto 0 0 0;
+    margin: 0;
+    width: 100%; max-width: none;
+    max-height: 88vh;
+    border-bottom: 0;
+    border-radius: 12px 12px 0 0;
   }
+  .crit-response-state { grid-template-columns: 16px 1fr auto; padding-top: 6px; }
+  .crit-response-state-hint { grid-column: 2; grid-row: 2; white-space: normal; padding-bottom: 6px; }
+  .crit-response-state .crit-response-kbd { grid-column: 3; grid-row: 1; }
   .crit-response-summary { font-size: 16px; }
+  .crit-response-actions { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+  .crit-response-submit { flex: 1; }
   .crit-response-history { max-height: 25vh; }
 }
-
+/* --- Touch (both products): 44px targets, no key hints --- */
 @media (pointer: coarse) {
-  .crit-response-toggle { min-width: 44px; min-height: 44px; }
-  .crit-response-state { min-height: 44px; align-items: center; }
-  .crit-response-state input { margin-top: 0; }
-  .crit-response-actions .btn { min-height: 44px; }
+  .crit-response-kbd { display: none; }
+  .crit-response-button, .crit-response-toggle { min-height: 44px; }
+  .crit-response-toggle { min-width: 44px; }
+  .crit-response-control { min-width: 88px; }
+  .crit-response-close { width: 44px; height: 44px; }
+  .crit-response-state { min-height: 48px; }
+  .crit-response-submit { min-height: 44px; padding: 0 16px; }
 }

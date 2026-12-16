@@ -112,8 +112,8 @@ test.describe('Multi-Round — Frontend', () => {
     await request.post('/api/round-complete');
     await expect(page.locator('#waitingOverlay')).not.toHaveClass(/active/);
 
-    // Finish is available again — the comment persists, so "Finish Review".
-    await expect(page.locator('#finishBtn')).toHaveText('Finish Review');
+    // Finish is available again — the comment persists, so the default is Comment.
+    await expect(page.locator('#finishBtn')).toHaveAttribute('title', 'Finish as Comment');
     await expect(page.locator('#finishBtn')).toBeEnabled();
 
     // File sections re-rendered, and the unresolved comment was carried forward.
@@ -156,7 +156,7 @@ test.describe('Multi-Round — Frontend', () => {
     await expect(resolved).toHaveClass(/collapsed/);
 
     // All comments resolved — the button says "Approve".
-    await expect(page.locator('#finishBtn')).toHaveText('Approve');
+    await expect(page.locator('#finishBtn')).toHaveAttribute('title', 'Finish as Approve');
   });
 
   test('resolved comments are excluded from the comment count', async ({ page, request }) => {
@@ -297,7 +297,7 @@ test.describe('No-Changes Confirmation', () => {
     await loadPage(page);
 
     // No unresolved comments: the button says Approve and goes straight to waiting.
-    await expect(page.locator('#finishBtn')).toHaveText('Approve');
+    await expect(page.locator('#finishBtn')).toHaveAttribute('title', 'Finish as Approve');
     await page.locator('#finishBtn').click();
     await expect(page.locator('#waitingOverlay')).toHaveClass(/active/);
     await expect(page.locator('#noChangesOverlay')).not.toHaveClass(/active/);
@@ -309,7 +309,7 @@ test.describe('No-Changes Confirmation', () => {
     await loadPage(page);
 
     // One comment still unresolved and no new feedback → confirmation.
-    await expect(page.locator('#finishBtn')).toHaveText('Finish Review');
+    await expect(page.locator('#finishBtn')).toHaveAttribute('title', 'Finish as Comment');
     await page.locator('#finishBtn').click();
     await expect(page.locator('#noChangesOverlay')).toHaveClass(/active/);
     await expect(page.locator('#waitingOverlay')).not.toHaveClass(/active/);

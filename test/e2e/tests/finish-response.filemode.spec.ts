@@ -11,38 +11,97 @@ async function responseCount(request: APIRequestContext): Promise<number> {
   return (await (await request.get('/api/responses')).json()).length;
 }
 
-test.describe('Finish dialog — response states', () => {
+test.describe('Finish review — split control and dialog', () => {
   test.beforeEach(async ({ request }) => {
     await clearAllComments(request);
   });
 
-  test('opens from the keyboard, preselects Approve with no open comments, and Escape closes it', async ({ page }) => {
+  test('caret opens the dialog on Approve with no open comments; Escape closes and refocuses the caret', async ({ page }) => {
     await loadPage(page);
     const toggle = page.locator('#responseToggle');
     const dialog = page.locator('#responseDialog');
+    await expect(toggle).toHaveAttribute('aria-label', 'Choose a verdict');
 
     await toggle.focus();
     await page.keyboard.press('Enter');
     await expect(dialog).toBeVisible();
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.locator('#responseSummary')).toBeFocused();
-    await expect(dialog.getByRole('radio', { name: /^Approve/ })).toBeChecked();
+    const approve = dialog.getByRole('radio', { name: /^Approve/ });
+    await expect(approve).toBeChecked();
+    await expect(approve).toBeFocused();
+    await expect(dialog.locator('.crit-response-state-label')).toHaveText(['Approve', 'Request changes', 'Comment']);
+    await expect(dialog.locator('.crit-response-submit')).toContainText('Finish review');
 
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toBeFocused();
+  });
+
+  test('A/R/C keys pick a verdict; the pick and summary survive a close', async ({ page }) => {
+    await loadPage(page);
+    const dialog = page.locator('#responseDialog');
+    await page.locator('#responseToggle').click();
+
+    await page.keyboard.press('r');
+    await expect(dialog.getByRole('radio', { name: /^Request changes/ })).toBeChecked();
+    await expect(dialog.getByRole('radio', { name: /^Request changes/ })).toBeFocused();
+    await page.keyboard.press('c');
+    await expect(dialog.getByRole('radio', { name: /^Comment/ })).toBeChecked();
+
+    // Letters typed in the summary stay text.
+    await page.locator('#responseSummary').fill('');
+    await page.locator('#responseSummary').press('a');
+    await expect(page.locator('#responseSummary')).toHaveValue('a');
+    await expect(dialog.getByRole('radio', { name: /^Comment/ })).toBeChecked();
+
+    await dialog.locator('[data-response-close]').click();
+    await expect(dialog).toBeHidden();
+    await page.locator('#responseToggle').click();
+    await expect(dialog.getByRole('radio', { name: /^Comment/ })).toBeChecked();
+    await expect(page.locator('#responseSummary')).toHaveValue('a');
+  });
+
+  test('Comment with nothing to send shows the error instead of finishing', async ({ page }) => {
+    await loadPage(page);
+    let finishes = 0;
+    page.on('request', (r) => {
+      if (new URL(r.url()).pathname === '/api/finish' && r.method() === 'POST') finishes++;
+    });
+    const dialog = page.locator('#responseDialog');
+    const summary = page.locator('#responseSummary');
+    const error = page.locator('#responseError');
+
+    await page.locator('#responseToggle').click();
+    await page.keyboard.press('c');
+    await page.keyboard.press('Enter');
+    await expect(error).toBeVisible();
+    await expect(error).toHaveText('Nothing to send yet. Write a summary or add comments first.');
+    await expect(summary).toHaveAttribute('aria-invalid', 'true');
+    await expect(summary).toHaveAttribute('aria-describedby', 'responseError');
+    await expect(summary).toBeFocused();
+    await expect(dialog).toBeVisible();
+
+    await summary.press('x');
+    await expect(error).toBeHidden();
+    await expect(summary).not.toHaveAttribute('aria-invalid');
+    expect(finishes).toBe(0);
   });
 
   test('Request changes with a summary sends the state and lists the response', async ({ page, request }) => {
     await addComment(request, await firstFilePath(request), 1, 'Needs a test');
     const before = await responseCount(request);
     await loadPage(page);
+    const finishBtn = page.locator('#finishBtn');
+    await expect(finishBtn).toHaveAttribute('title', 'Finish as Comment');
+    await expect(finishBtn.locator('.crit-response-counter')).toHaveText('1');
 
     await page.locator('#responseToggle').click();
     const dialog = page.locator('#responseDialog');
     await expect(dialog.getByRole('radio', { name: /^Comment/ })).toBeChecked();
     await page.locator('#responseSummary').fill('Add tests first');
-    await dialog.getByRole('radio', { name: /^Request changes/ }).check();
+    await dialog.locator('.crit-response-state--changes_requested').click();
+    await expect(dialog.getByRole('radio', { name: /^Request changes/ })).toBeChecked();
 
     const finish = page.waitForRequest(r => r.url().endsWith('/api/finish') && r.method() === 'POST');
     await page.locator('#responseSubmit').click();
@@ -51,6 +110,8 @@ test.describe('Finish dialog — response states', () => {
     await expect(page.locator('#waitingOverlay')).toHaveClass(/active/);
     await expect(page.locator('#waitingHeading')).toHaveText('Changes requested');
     await expect(page.locator('#waitingPrompt')).toContainText('Reviewer summary: Add tests first');
+    await expect(finishBtn).toContainText('Waiting for agent');
+    await expect(finishBtn).toHaveAttribute('aria-disabled', 'true');
     expect(await responseCount(request)).toBe(before + 1);
 
     await page.locator('#backToEditing').click();
@@ -59,16 +120,23 @@ test.describe('Finish dialog — response states', () => {
     await expect(history).toBeVisible();
     const latest = history.locator('.crit-response-item').first();
     await expect(latest).toHaveClass(/crit-response-item--changes_requested/);
-    await expect(latest).toContainText('Request changes');
-    await expect(latest).toContainText('Add tests first');
+    await expect(latest.locator('.crit-response-verb--changes_requested')).toHaveText('requested changes');
+    await expect(latest.locator('.crit-response-round')).toHaveText(/^round \d+$/);
+    await expect(latest.locator('.crit-response-body')).toHaveText('Add tests first');
+
+    // A finished draft starts over: summary cleared, default verdict again.
+    await page.locator('#responseToggle').click();
+    await expect(page.locator('#responseSummary')).toHaveValue('');
+    await expect(dialog.getByRole('radio', { name: /^Comment/ })).toBeChecked();
   });
 
-  test('Approve with an open comment approves and asks for last changes', async ({ page, request }) => {
+  test('Approve with an open comment via the A key and Cmd/Ctrl+Enter', async ({ page, request }) => {
     await addComment(request, await firstFilePath(request), 1, 'Rename this');
     await loadPage(page);
 
     await page.locator('#responseToggle').click();
-    await page.locator('#responseDialog').getByRole('radio', { name: /^Approve/ }).check();
+    await page.keyboard.press('a');
+    await expect(page.locator('#responseDialog').getByRole('radio', { name: /^Approve/ })).toBeChecked();
     await page.locator('#responseSummary').press('ControlOrMeta+Enter');
 
     await expect(page.locator('#waitingDialog')).toHaveClass(/approved/, { timeout: 10_000 });
