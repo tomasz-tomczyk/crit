@@ -6,7 +6,7 @@ import * as path from 'path';
 import {
   clearAllComments, loadPage, fileHeader, goSection, addComment, diffLine, diffLineNumber, hoverLine, revealFile,
   submitFileLevelComment, expectPaintedQuote, selectInLineAndPressC, readFixtureState, roundComplete, addFileComment,
-  recordClassAdditions, expectClassAddedTo, quotePoint, quoteFlash,
+  recordClassAdditions, expectClassAddedTo, quotePoint, recordQuoteFlashes, quoteFlashes,
 } from './helpers';
 
 // Story mode fixtures live on top of the shared git-mode fixture repo (server.go,
@@ -268,8 +268,9 @@ test.describe('Story mode', () => {
 
     const label = card.locator('.comment-line-ref');
     await expect(label).toHaveAttribute('role', 'link');
+    await recordQuoteFlashes(page);
     await label.click();
-    await expect.poll(() => quoteFlash(page)).toEqual([selected]);
+    await expect.poll(() => quoteFlashes(page)).toEqual([[selected]]);
   });
 
   test('a review with no story renders the flat layout', async ({ page, request }) => {
