@@ -218,3 +218,15 @@ test('setBusy disables the Finish buttons with aria-busy and enables them again'
 test('showFinishError reports false before the dialog is wired', () => {
   assert.equal(response.showFinishError('boom'), false);
 });
+
+test('setFinishButton keeps the busy lock while a finish is sent', () => {
+  const btn = makeEl('button');
+  byId.finishBtn = btn;
+  response.setBusy(true);
+  response.setFinishButton(btn, { pending: 2 });
+  assert.equal(btn.disabled, true);
+  response.setBusy(false);
+  response.setFinishButton(btn, { pending: 2 });
+  assert.equal(btn.disabled, false);
+  delete byId.finishBtn;
+});

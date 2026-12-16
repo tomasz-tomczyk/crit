@@ -152,6 +152,11 @@ test.describe('Finish review — split control and dialog', () => {
     await summary.fill('Keep me');
     await page.locator('#responseSubmit').click();
     await expect(finishBtn).toHaveAttribute('aria-busy', 'true');
+    // A re-render during the send (what a panel refresh does) keeps the lock.
+    await page.evaluate(() => {
+      const w = window as unknown as { crit: { response: { setFinishButton(el: Element | null, o: object): void } } };
+      w.crit.response.setFinishButton(document.getElementById('finishBtn'), { pending: 1 });
+    });
     await expect(finishBtn).toBeDisabled();
     await expect(toggle).toBeDisabled();
     release();

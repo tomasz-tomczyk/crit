@@ -29,7 +29,7 @@ test('escapeHTML returns empty string for null/undefined', () => {
 });
 
 test('applyProjectPromptTrustUI keeps finish button enabled so trust dialog can open', () => {
-  const btn = { disabled: false, title: 'Finish as Approve', dataset: { finishTitle: 'Finish as Approve' } };
+  const btn = { disabled: false, title: 'Finish as Approve', dataset: { finishTitle: 'Finish as Approve' }, getAttribute: () => null };
   shared.applyProjectPromptTrustUI({ project_prompts_untrusted: true }, btn);
   assert.equal(btn.disabled, false);
   assert.equal(btn.title, 'Review project prompts before finishing');

@@ -1329,13 +1329,14 @@
       // /api/finish remains guarded server-side until they do.
       finishBtn.dataset.promptTrustTitle = 'Review project prompts before finishing';
       finishBtn.title = finishBtn.dataset.promptTrustTitle;
-      finishBtn.disabled = false;
+      // A finish being sent keeps its busy lock (setBusy).
+      finishBtn.disabled = finishBtn.getAttribute('aria-busy') === 'true';
       return;
     }
     // Back to the default-verdict title that setFinishButton keeps.
     delete finishBtn.dataset.promptTrustTitle;
     finishBtn.title = finishBtn.dataset.finishTitle || '';
-    finishBtn.disabled = false;
+    finishBtn.disabled = finishBtn.getAttribute('aria-busy') === 'true';
   }
 
   window.crit = window.crit || {};

@@ -145,7 +145,9 @@
       }
     }
     btn.replaceChildren.apply(btn, children);
-    btn.disabled = false;
+    // A re-render while a finish is sent (a panel refresh, an SSE update)
+    // keeps the busy lock; setBusy(false) lifts it.
+    btn.disabled = btn.getAttribute('aria-busy') === 'true';
     btn.classList.add('btn-primary');
     btn.dataset.finishTitle = o.waiting ? 'Waiting for agent' : 'Finish as ' + stateLabel(defaultState(pending));
     btn.title = btn.dataset.promptTrustTitle || btn.dataset.finishTitle;
