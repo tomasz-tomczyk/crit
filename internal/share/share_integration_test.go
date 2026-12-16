@@ -329,8 +329,9 @@ func TestShareSyncIntegration(t *testing.T) {
 	if exportBody["share_url"] == nil {
 		t.Error("export missing share_url")
 	}
-	if exportBody["delete_token"] == nil {
-		t.Error("export missing delete_token")
+	// delete_token is the review's write credential; readers must not get it.
+	if _, leaked := exportBody["delete_token"]; leaked {
+		t.Error("export must not include delete_token")
 	}
 
 	// Comment shape must use "author" not "author_display_name"
@@ -1348,10 +1349,13 @@ func TestShareSyncExport(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, key := range []string{"review_round", "share_url", "delete_token"} {
+	for _, key := range []string{"review_round", "share_url"} {
 		if exportBody[key] == nil {
 			t.Errorf("export missing %q", key)
 		}
+	}
+	if _, leaked := exportBody["delete_token"]; leaked {
+		t.Error("export must not include delete_token")
 	}
 
 	// Verify comment shape uses "author" not internal fields
