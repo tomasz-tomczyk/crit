@@ -35,9 +35,10 @@ func TestParseFetchOutputDir(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			gotOut, gotSess, err := parseFetchOutputDir(c.args)
+			ff, err := parseFetchFlags(c.args)
+			gotOut, gotSess := ff.outputDir, ff.sessionID
 			if err != nil {
-				t.Fatalf("parseFetchOutputDir(%v): %v", c.args, err)
+				t.Fatalf("parseFetchFlags(%v): %v", c.args, err)
 			}
 			if gotOut != c.wantOut {
 				t.Errorf("output = %q, want %q", gotOut, c.wantOut)
@@ -50,7 +51,7 @@ func TestParseFetchOutputDir(t *testing.T) {
 }
 
 func TestParseFetchOutputDir_MissingValue(t *testing.T) {
-	_, _, err := parseFetchOutputDir([]string{"--output"})
+	_, err := parseFetchFlags([]string{"--output"})
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -61,7 +62,7 @@ func TestParseFetchOutputDir_MissingValue(t *testing.T) {
 }
 
 func TestParseFetchOutputDir_UnknownArg(t *testing.T) {
-	_, _, err := parseFetchOutputDir([]string{"--bogus"})
+	_, err := parseFetchFlags([]string{"--bogus"})
 	if err == nil {
 		t.Fatal("expected error for unknown arg")
 	}
@@ -95,7 +96,7 @@ func TestResolveFetchOutputDirOutputPrecedence(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := resolveFetchReviewPath(tt.args)
+			got, _, err := resolveFetchReviewPath(tt.args)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -112,13 +113,13 @@ func TestResolveFetchOutputDirOutputPrecedence(t *testing.T) {
 }
 
 func TestResolveFetchReviewPathParseError(t *testing.T) {
-	if _, err := resolveFetchReviewPath([]string{"--output"}); err == nil {
+	if _, _, err := resolveFetchReviewPath([]string{"--output"}); err == nil {
 		t.Fatal("expected missing output value error")
 	}
 }
 
 func TestParseFetchOutputDir_MissingSessionValue(t *testing.T) {
-	_, _, err := parseFetchOutputDir([]string{"--session"})
+	_, err := parseFetchFlags([]string{"--session"})
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -235,7 +236,7 @@ func TestResolveFetchReviewPathSession(t *testing.T) {
 	}
 	t.Cleanup(func() { daemon.RemoveSessionFile(key) })
 
-	got, err := resolveFetchReviewPath([]string{"--session", key})
+	got, _, err := resolveFetchReviewPath([]string{"--session", key})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +244,7 @@ func TestResolveFetchReviewPathSession(t *testing.T) {
 		t.Fatalf("path = %q, want %q", got, reviewPath)
 	}
 
-	_, err = resolveFetchReviewPath([]string{"--session", key, "--output", t.TempDir()})
+	_, _, err = resolveFetchReviewPath([]string{"--session", key, "--output", t.TempDir()})
 	if err == nil || !strings.Contains(err.Error(), "--session cannot be used with --output") {
 		t.Fatalf("error = %v, want session/output conflict", err)
 	}

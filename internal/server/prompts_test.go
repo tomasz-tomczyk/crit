@@ -69,7 +69,7 @@ func TestBuildPromptContext_StoryModeWhenSessionHasStory(t *testing.T) {
 	sess.Mode = "git"
 	sess.SetStory(&session.Story{Version: 1})
 
-	ctx := s.buildPromptContext(sess, false, nil)
+	ctx := s.buildPromptContext(sess, finishDecision{State: session.ResponseCommented}, nil)
 	if ctx.Mode != "story" {
 		t.Fatalf("mode = %q, want story", ctx.Mode)
 	}

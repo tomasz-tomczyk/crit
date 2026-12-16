@@ -535,6 +535,9 @@
   //   onWaiting()        — called after a non-approved finish (caller flips uiState).
   //   onApproved(prompt) — called after an approved finish. Receives the prompt string.
   //   onError(err)       — error surfacer (caller decides toast vs. console). Default: console.error.
+  //   response           — optional {state, body} from the Finish dialog. Sent
+  //                        as the JSON body; without it the server infers the
+  //                        state (approved when nothing is open).
   //   dedup              — optional inflight flag (window.crit.live.inflight.makeInFlightFlag()).
   //                        If provided and busy, the call is a no-op (returns null).
   //
@@ -547,13 +550,19 @@
     if (serverStopped) return null;
     if (dedup && typeof dedup.busy === 'function' && dedup.busy()) return null;
     if (dedup && typeof dedup.set === 'function') dedup.set();
+    setFinishBusy(true);
     try {
       if (typeof o.checkConsent === 'function') {
         var consentOk = await o.checkConsent();
         if (!consentOk) return null;
       }
       if (serverStopped) return null;
-      var resp = await fetch('/api/finish', { method: 'POST' });
+      var init = { method: 'POST' };
+      if (o.response && o.response.state) {
+        init.headers = { 'Content-Type': 'application/json' };
+        init.body = JSON.stringify({ state: o.response.state, body: o.response.body || '' });
+      }
+      var resp = await fetch('/api/finish', init);
       if (!resp.ok) {
         if (resp.status === 422) {
           var problem = await resp.json();
@@ -564,122 +573,172 @@
             return null;
           }
         }
-        throw new Error('Finish review failed: HTTP ' + resp.status);
+        var text = '';
+        try { text = (await resp.text()).trim(); } catch (_) { /* keep the generic message */ }
+        var httpErr = new Error('Finish review failed: HTTP ' + resp.status);
+        httpErr.finishMessage = text || 'Could not finish the review (HTTP ' + resp.status + ').';
+        throw httpErr;
       }
       var data = await resp.json();
-      var approved = !!data.approved;
-      var prompt = typeof data.prompt === 'string' ? data.prompt : 'I reviewed the changes, no feedback, good to go!';
-
-      var dialog = document.getElementById('waitingDialog');
-      var headingEl = document.getElementById('waitingHeading');
-      var messageEl = document.getElementById('waitingMessage');
-      var clipEl = document.getElementById('waitingClipboard');
-      var promptEl = document.getElementById('waitingPrompt');
-      var previewEl = document.getElementById('promptPreview');
-
-      if (promptEl) promptEl.textContent = prompt;
-      if (previewEl) previewEl.textContent = prompt;
-      if (clipEl) {
-        var copyLabel = clipEl.querySelector('.copy-label');
-        if (copyLabel) copyLabel.textContent = 'Copy';
-        clipEl.classList.remove('copied');
-        clipEl.setAttribute('aria-label', 'Copy prompt to clipboard');
-      }
-
-      if (dialog) {
-        dialog.classList.remove('approved');
-        dialog.querySelectorAll('.confetti-dot').forEach(function (d) { d.remove(); });
-        if (approved) {
-          // Force reflow so the CSS animation restarts when the class is re-added.
-          void dialog.offsetWidth;
-          dialog.classList.add('approved');
-          spawnConfetti(dialog.querySelector('.waiting-header'));
-        }
-      }
-      if (headingEl) headingEl.textContent = approved ? 'Approved' : 'Review Complete';
-      // A countdown from a previous approval must not survive into this
-      // finish: on the non-approved path nothing else would stop it, and the
-      // message line we're about to rewrite is the countdown's own output.
-      clearAutoCloseTimers();
-      if (messageEl) {
-        if (approved) {
-          messageEl.style.display = 'none';
-        } else {
-          messageEl.style.display = '';
-          messageEl.textContent =
-            "Agent notified. Copy the prompt below if it wasn't listening.";
-        }
-      }
-
-      var receiptEl = document.getElementById('summaryReceipt');
-      var lineEl = document.getElementById('summaryLine');
-      if (receiptEl && lineEl) {
-        if (approved && data.stats) {
-          var statParts = [];
-          if (data.stats.files_reviewed) statParts.push(data.stats.files_reviewed + (data.stats.files_reviewed === 1 ? ' file' : ' files'));
-          if (data.stats.comments_submitted) statParts.push(data.stats.comments_submitted + (data.stats.comments_submitted === 1 ? ' comment' : ' comments'));
-          var dur = data.stats.duration_seconds;
-          if (dur != null) statParts.push(formatStatsDuration(dur));
-          if (statParts.length) {
-            var plainText = 'Done reviewing — ' + statParts.join(' · ');
-            receiptEl.setAttribute('data-copy-text', plainText);
-            var html = 'Done reviewing <span class="sep">—</span> ';
-            html += statParts.join(' <span class="sep">·</span> ');
-            lineEl.innerHTML = html;
-            receiptEl.style.display = '';
-            wireSummaryCopyBtn();
-          } else {
-            receiptEl.style.display = 'none';
-          }
-        } else {
-          receiptEl.style.display = 'none';
-        }
-      }
-
-      if (getSetting('copyPromptOnFinish', false) === true) {
-        try { await copyText(prompt); } catch (_) {}
-      }
-
-      var closeMs;
-      if (approved) {
-        // close_on_approve_after_ms is global-only and off by default. Prefer
-        // the value baked into the /api/finish response: the daemon may stop
-        // immediately after an approved finish (stopDaemonOnApproval), so a
-        // separate /api/config round-trip can race and fail. Fall back to the
-        // config endpoint only when the finish payload omits the field (older
-        // daemon). Best-effort — a missing/failed config fetch just means no
-        // auto-close, never blocks the approval itself.
-        if (typeof data.close_on_approve_after_ms === 'number') {
-          closeMs = data.close_on_approve_after_ms;
-        } else {
-          try {
-            var cfgResp = await fetch('/api/config');
-            if (cfgResp && cfgResp.ok) {
-              var cfgData = await cfgResp.json();
-              closeMs = cfgData && cfgData.close_on_approve_after_ms;
-            }
-          } catch (_) { /* best effort */ }
-        }
-      }
-
-      if (approved && typeof o.onApproved === 'function') o.onApproved(prompt);
-      else if (!approved && typeof o.onWaiting === 'function') o.onWaiting();
-
-      // Must run after onApproved: the waiting overlay is display:none until
-      // the caller flips uiState to 'waiting', and focus() on a hidden Cancel
-      // button is a silent no-op.
-      if (approved) scheduleAutoClose(closeMs, messageEl);
-
-      return { approved: approved, prompt: prompt };
+      return await showFinishResult(data, o);
     } catch (err) {
+      // Shown in the Finish dialog: a toast would sit behind the modal.
+      var api = typeof window !== 'undefined' && window.crit && window.crit.response;
+      if (err && api && api.showFinishError) {
+        err.shownInDialog = api.showFinishError(err.finishMessage || 'Could not reach crit. Check that it is still running.');
+      }
       if (typeof o.onError === 'function') {
         o.onError(err);
         return null;
       }
       throw err;
     } finally {
+      setFinishBusy(false);
       if (dedup && typeof dedup.clear === 'function') dedup.clear();
     }
+  }
+
+  // setFinishBusy shows the pending state on the Finish buttons while a
+  // finish is sent, and always clears it when the request ends, failed or
+  // not, so Finish never stays stuck. A stopped session keeps its lock.
+  function setFinishBusy(on) {
+    var api = typeof window !== 'undefined' && window.crit && window.crit.response;
+    if (!api || !api.setBusy) return;
+    api.setBusy(on);
+    if (!on) lockFinishBtnIfStopped(document.getElementById('finishBtn'));
+  }
+
+  // remoteResponseNote names a crit-web response that finished the review,
+  // e.g. "Ana requested changes round 2 on crit-web. ", or "" for a
+  // local Finish.
+  function remoteResponseNote(data) {
+    var r = data && data.response;
+    var api = typeof window !== 'undefined' && window.crit && window.crit.response;
+    if (!r || r.origin !== 'web' || !api) return '';
+    return api.describeResponse(r) + ' on crit-web. ';
+  }
+
+  // showFinishResult shows a finished review: the waiting dialog with the
+  // prompt, heading and stats, then onApproved / onWaiting. runFinishReview
+  // calls it with the /api/finish response; a page also calls it with the
+  // payload of a "finish" event the daemon sent for a response submitted on
+  // crit-web (same shape).
+  async function showFinishResult(data, opts) {
+    var o = opts || {};
+    var approved = !!data.approved;
+    var responseApi = typeof window !== 'undefined' && window.crit && window.crit.response;
+    // The review is finished: the Finish dialog starts a fresh draft.
+    if (responseApi && responseApi.resetDraft) responseApi.resetDraft();
+    var prompt = typeof data.prompt === 'string' ? data.prompt : 'I reviewed the changes, no feedback, good to go!';
+
+    var dialog = document.getElementById('waitingDialog');
+    var headingEl = document.getElementById('waitingHeading');
+    var messageEl = document.getElementById('waitingMessage');
+    var clipEl = document.getElementById('waitingClipboard');
+    var promptEl = document.getElementById('waitingPrompt');
+    var previewEl = document.getElementById('promptPreview');
+
+    if (promptEl) promptEl.textContent = prompt;
+    if (previewEl) previewEl.textContent = prompt;
+    if (clipEl) {
+      var copyLabel = clipEl.querySelector('.copy-label');
+      if (copyLabel) copyLabel.textContent = 'Copy';
+      clipEl.classList.remove('copied');
+      clipEl.setAttribute('aria-label', 'Copy prompt to clipboard');
+    }
+
+    if (dialog) {
+      dialog.classList.remove('approved');
+      dialog.querySelectorAll('.confetti-dot').forEach(function (d) { d.remove(); });
+      if (approved) {
+        // Force reflow so the CSS animation restarts when the class is re-added.
+        void dialog.offsetWidth;
+        dialog.classList.add('approved');
+        spawnConfetti(dialog.querySelector('.waiting-header'));
+      }
+    }
+    if (headingEl) {
+      var heading = approved ? 'Approved' : 'Review Complete';
+      if (responseApi) heading = responseApi.finishHeading(data.state, approved);
+      headingEl.textContent = heading;
+    }
+    if (responseApi && responseApi.finishAnnouncement) {
+      announceStatus(responseApi.finishAnnouncement(data.state || (approved ? 'approved' : 'commented')));
+    }
+    // A countdown from a previous approval must not survive into this
+    // finish: on the non-approved path nothing else would stop it, and the
+    // message line we're about to rewrite is the countdown's own output.
+    clearAutoCloseTimers();
+    if (messageEl) {
+      if (approved) {
+        messageEl.style.display = 'none';
+      } else {
+        messageEl.style.display = '';
+        messageEl.textContent = remoteResponseNote(data) +
+          "Agent notified. Copy the prompt below if it wasn't listening.";
+      }
+    }
+
+    var receiptEl = document.getElementById('summaryReceipt');
+    var lineEl = document.getElementById('summaryLine');
+    if (receiptEl && lineEl) {
+      if (approved && data.stats) {
+        var statParts = [];
+        if (data.stats.files_reviewed) statParts.push(data.stats.files_reviewed + (data.stats.files_reviewed === 1 ? ' file' : ' files'));
+        if (data.stats.comments_submitted) statParts.push(data.stats.comments_submitted + (data.stats.comments_submitted === 1 ? ' comment' : ' comments'));
+        var dur = data.stats.duration_seconds;
+        if (dur != null) statParts.push(formatStatsDuration(dur));
+        if (statParts.length) {
+          var plainText = 'Done reviewing — ' + statParts.join(' · ');
+          receiptEl.setAttribute('data-copy-text', plainText);
+          var html = 'Done reviewing <span class="sep">—</span> ';
+          html += statParts.join(' <span class="sep">·</span> ');
+          lineEl.innerHTML = html;
+          receiptEl.style.display = '';
+          wireSummaryCopyBtn();
+        } else {
+          receiptEl.style.display = 'none';
+        }
+      } else {
+        receiptEl.style.display = 'none';
+      }
+    }
+
+    if (getSetting('copyPromptOnFinish', false) === true) {
+      try { await copyText(prompt); } catch (_) {}
+    }
+
+    var closeMs;
+    if (approved) {
+      // close_on_approve_after_ms is global-only and off by default. Prefer
+      // the value baked into the /api/finish response: the daemon may stop
+      // immediately after an approved finish (stopDaemonOnApproval), so a
+      // separate /api/config round-trip can race and fail. Fall back to the
+      // config endpoint only when the finish payload omits the field (older
+      // daemon). Best-effort — a missing/failed config fetch just means no
+      // auto-close, never blocks the approval itself.
+      if (typeof data.close_on_approve_after_ms === 'number') {
+        closeMs = data.close_on_approve_after_ms;
+      } else {
+        try {
+          var cfgResp = await fetch('/api/config');
+          if (cfgResp && cfgResp.ok) {
+            var cfgData = await cfgResp.json();
+            closeMs = cfgData && cfgData.close_on_approve_after_ms;
+          }
+        } catch (_) { /* best effort */ }
+      }
+    }
+
+    if (approved && typeof o.onApproved === 'function') o.onApproved(prompt);
+    else if (!approved && typeof o.onWaiting === 'function') o.onWaiting();
+
+    // Must run after onApproved: the waiting overlay is display:none until
+    // the caller flips uiState to 'waiting', and focus() on a hidden Cancel
+    // button is a silent no-op.
+    if (approved) scheduleAutoClose(closeMs, messageEl);
+
+    return { approved: approved, prompt: prompt };
   }
 
   // ===== waitForSession =====
@@ -1268,17 +1327,16 @@
       // The trust dialog is opened by the finish button's click handler.
       // Keep the button actionable so the user can make that trust choice;
       // /api/finish remains guarded server-side until they do.
-      finishBtn.title = 'Review project prompts before finishing';
-      if (finishBtn.textContent !== 'Waiting...') {
-        finishBtn.disabled = false;
-      }
+      finishBtn.dataset.promptTrustTitle = 'Review project prompts before finishing';
+      finishBtn.title = finishBtn.dataset.promptTrustTitle;
+      // A finish being sent keeps its busy lock (setBusy).
+      finishBtn.disabled = finishBtn.getAttribute('aria-busy') === 'true';
       return;
     }
-    finishBtn.title = '';
-    // Re-enable after trust; skip if finish flow already moved to waiting state.
-    if (finishBtn.textContent !== 'Waiting...') {
-      finishBtn.disabled = false;
-    }
+    // Back to the default-verdict title that setFinishButton keeps.
+    delete finishBtn.dataset.promptTrustTitle;
+    finishBtn.title = finishBtn.dataset.finishTitle || '';
+    finishBtn.disabled = finishBtn.getAttribute('aria-busy') === 'true';
   }
 
   window.crit = window.crit || {};
@@ -1303,6 +1361,7 @@
     updateCommentCountIndicator,
     showToast,
     runFinishReview,
+    showFinishResult,
     scheduleAutoClose,
     clearAutoCloseTimers,
     waitForSession,

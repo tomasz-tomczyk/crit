@@ -1,7 +1,7 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import {
   clearAllComments, getMdPath, loadPage, switchToDocumentView, recordClassAdditions, expectClassAddedTo, classAdditions,
-  goSection, selectInLineAndPressC, expectPaintedQuote, quotePoint, quoteFlash,
+  goSection, selectInLineAndPressC, expectPaintedQuote, quotePoint, quoteFlash, recordQuoteFlashes, quoteFlashes,
 } from './helpers';
 
 // A comment on selected text and its highlighted quote link to each other, in
@@ -111,8 +111,9 @@ test.describe('Quoted text and its comment', () => {
 
     const label = card.locator('.comment-line-ref');
     await expect(label).toHaveAttribute('role', 'link');
+    await recordQuoteFlashes(page);
     await label.click();
-    await expect.poll(() => quoteFlash(page)).toEqual([selected]);
+    await expect.poll(() => quoteFlashes(page)).toEqual([[selected]]);
     await expect.poll(() => quoteFlash(page)).toEqual([]);
   });
 });

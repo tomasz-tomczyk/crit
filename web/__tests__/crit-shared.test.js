@@ -29,26 +29,25 @@ test('escapeHTML returns empty string for null/undefined', () => {
 });
 
 test('applyProjectPromptTrustUI keeps finish button enabled so trust dialog can open', () => {
-  const btn = { disabled: false, textContent: 'Approve', title: '' };
+  const btn = { disabled: false, title: 'Finish as Approve', dataset: { finishTitle: 'Finish as Approve' }, getAttribute: () => null };
   shared.applyProjectPromptTrustUI({ project_prompts_untrusted: true }, btn);
   assert.equal(btn.disabled, false);
   assert.equal(btn.title, 'Review project prompts before finishing');
+  assert.equal(btn.dataset.promptTrustTitle, 'Review project prompts before finishing');
   shared.applyProjectPromptTrustUI({ project_prompts_untrusted: false }, btn);
   assert.equal(btn.disabled, false);
-  assert.equal(btn.title, '');
+  assert.equal(btn.title, 'Finish as Approve');
+  assert.equal(btn.dataset.promptTrustTitle, undefined);
 });
 
-test('applyProjectPromptTrustUI does not re-enable while waiting', () => {
-  const btn = { disabled: true, textContent: 'Waiting...', title: 'Trust project prompts before finishing' };
+test('applyProjectPromptTrustUI leaves the waiting state (aria-disabled) alone', () => {
+  const attrs = { 'aria-disabled': 'true' };
+  const btn = {
+    disabled: false, title: '', dataset: {},
+    getAttribute: (k) => attrs[k], setAttribute: (k, v) => { attrs[k] = v; }, removeAttribute: (k) => { delete attrs[k]; },
+  };
   shared.applyProjectPromptTrustUI({ project_prompts_untrusted: false }, btn);
-  assert.equal(btn.disabled, true);
-});
-
-test('applyProjectPromptTrustUI keeps waiting button disabled when prompts become untrusted', () => {
-  const btn = { disabled: true, textContent: 'Waiting...', title: '' };
-  shared.applyProjectPromptTrustUI({ project_prompts_untrusted: true }, btn);
-  assert.equal(btn.disabled, true);
-  assert.equal(btn.title, 'Review project prompts before finishing');
+  assert.equal(attrs['aria-disabled'], 'true');
 });
 
 test('getCookie reads document.cookie and URL-decodes the value', () => {
@@ -441,7 +440,7 @@ function makeFinishSandbox(fetchImpl, clipboardImpl) {
   globalThis.fetch = fetchImpl;
   globalThis.navigator = win.navigator;
   globalThis.document = doc;
-  return { shared: win.crit.shared, els };
+  return { shared: win.crit.shared, els, win };
 }
 
 test('runFinishReview approved path: sets approved class + Approved heading + onApproved fires', async () => {
@@ -542,6 +541,50 @@ test('runFinishReview onError catches and returns null', async () => {
   const result = await s.runFinishReview({ onError: (e) => { captured = e; } });
   assert.equal(result, null);
   assert.match(String(captured), /HTTP 500/);
+});
+
+// The Finish dialog API runFinishReview talks to, recording each call.
+function stubResponseApi(win) {
+  const calls = { busy: [], errors: [], resets: 0 };
+  win.crit.response = {
+    setBusy(on) { calls.busy.push(on); },
+    showFinishError(message) { calls.errors.push(message); return true; },
+    resetDraft() { calls.resets++; },
+    finishHeading() { return 'Review Complete'; },
+  };
+  return calls;
+}
+
+test('runFinishReview shows a server error in the dialog and clears the busy state', async () => {
+  const fetch = async () => ({ ok: false, status: 400, text: async () => 'invalid response state\n' });
+  const { shared: s, win } = makeFinishSandbox(fetch, { writeText: async () => {} });
+  const calls = stubResponseApi(win);
+  let captured = null;
+  const result = await s.runFinishReview({ response: { state: 'approved' }, onError: (e) => { captured = e; } });
+  assert.equal(result, null);
+  assert.deepEqual(calls.busy, [true, false]);
+  assert.deepEqual(calls.errors, ['invalid response state']);
+  assert.equal(captured.shownInDialog, true);
+  assert.equal(calls.resets, 0, 'a failed finish keeps the draft');
+});
+
+test('runFinishReview recovers when the request fails outright', async () => {
+  const fetch = async () => { throw new TypeError('Failed to fetch'); };
+  const { shared: s, win } = makeFinishSandbox(fetch, { writeText: async () => {} });
+  const calls = stubResponseApi(win);
+  await s.runFinishReview({ onError: () => {} });
+  assert.deepEqual(calls.busy, [true, false]);
+  assert.deepEqual(calls.errors, ['Could not reach crit. Check that it is still running.']);
+});
+
+test('runFinishReview resets the draft after a finish succeeds', async () => {
+  const fetch = async () => ({ ok: true, json: async () => ({ approved: false, prompt: 'p' }) });
+  const { shared: s, win } = makeFinishSandbox(fetch, { writeText: async () => {} });
+  const calls = stubResponseApi(win);
+  await s.runFinishReview({ onWaiting: () => {} });
+  assert.equal(calls.resets, 1);
+  assert.deepEqual(calls.busy, [true, false]);
+  assert.deepEqual(calls.errors, []);
 });
 
 // ----- close_on_approve_after_ms (auto-close after approve) -----
@@ -1405,4 +1448,25 @@ test('copyText rejects when nothing could be copied', async () => {
   const sb = makeCopySandbox({ secure: false, clipboard: null, execResult: false });
   await assert.rejects(sb.shared.copyText('nope'), /copy failed/);
   assert.equal(sb.appended[0].removed, true);
+});
+
+test('showFinishResult shows a crit-web response that finished the round', async () => {
+  const fetch = async () => { throw new Error('showFinishResult must not fetch'); };
+  const { shared: s, els, win } = makeFinishSandbox(fetch, { writeText: async () => {} });
+  win.crit.response = {
+    describeResponse: (r) => r.author + ' requested changes round ' + r.review_round,
+    finishHeading: () => 'Changes requested',
+  };
+  let waitingCalled = false;
+  const result = await s.showFinishResult({
+    approved: false,
+    state: 'changes_requested',
+    prompt: 'Address each comment.',
+    response: { origin: 'web', author: 'Ana', review_round: 2, state: 'changes_requested' },
+  }, { onWaiting: () => { waitingCalled = true; } });
+  assert.deepEqual(result, { approved: false, prompt: 'Address each comment.' });
+  assert.equal(els.waitingPrompt.textContent, 'Address each comment.');
+  assert.equal(els.waitingHeading.textContent, 'Changes requested');
+  assert.match(els.waitingMessage.textContent, /^Ana requested changes round 2 on crit-web\. Agent notified/);
+  assert.equal(waitingCalled, true);
 });

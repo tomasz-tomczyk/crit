@@ -23,8 +23,16 @@ type Context struct {
 	CommentsUnresolvedJSON string // unresolved threads only
 	CommentsJSON           string // all comments in the session
 	Approved               bool
-	InternalSessionMode    string // files | git | plan — for default action builders
-	PlanHook               string // plan_mode | codex when a plan hook waits on the review
+	// State is the reviewer's response: commented, approved or
+	// changes_requested. Approved is State == "approved".
+	State string
+	// Summary is the reviewer's optional summary for the response.
+	Summary string
+	// Responder names whoever submitted a response on crit-web when that
+	// response, not a local Finish, ended the wait. Empty for a local Finish.
+	Responder           string
+	InternalSessionMode string // files | git | plan — for default action builders
+	PlanHook            string // plan_mode | codex when a plan hook waits on the review
 }
 
 // TemplateData returns a map with snake_case keys for text/template.
@@ -43,6 +51,9 @@ func (c Context) TemplateData() map[string]any {
 		"comments_unresolved_json": c.CommentsUnresolvedJSON,
 		"comments_json":            c.CommentsJSON,
 		"approved":                 c.Approved,
+		"state":                    c.State,
+		"summary":                  c.Summary,
+		"responder":                c.Responder,
 		"internal_session_mode":    c.InternalSessionMode,
 		"session_stats":            nil,
 		"plan_hook":                c.PlanHook,

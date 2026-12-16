@@ -713,6 +713,31 @@ export function quoteFlash(page: Page): Promise<string[]> {
   return page.evaluate(() => [...(CSS.highlights.get('crit-quote-flash') || [])].map(r => r.toString()));
 }
 
+// The quote flash lasts 1.2s, so a busy page can be done with it before a poll
+// looks. recordQuoteFlashes keeps the text of every flash painted from now on;
+// quoteFlashes returns them, one array of range texts per flash.
+export async function recordQuoteFlashes(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __critQuoteFlashes?: string[][] };
+    if (w.__critQuoteFlashes) return;
+    const flashes: string[][] = [];
+    w.__critQuoteFlashes = flashes;
+    const registry = CSS.highlights;
+    const set = registry.set.bind(registry);
+    registry.set = (name: string, highlight: Highlight) => {
+      if (name === 'crit-quote-flash') flashes.push([...highlight].map(r => r.toString()));
+      return set(name, highlight);
+    };
+  });
+}
+
+export function quoteFlashes(page: Page): Promise<string[][]> {
+  return page.evaluate(() => {
+    const w = window as unknown as { __critQuoteFlashes?: string[][] };
+    return [...(w.__critQuoteFlashes || [])];
+  });
+}
+
 // Mouse-select part of one diff line's text (inside Pierre's shadow root).
 // Returns the selected text.
 //

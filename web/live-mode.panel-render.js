@@ -218,7 +218,8 @@
       meta.style.cssText = 'font-size:11px;color:var(--crit-editor-fg-muted);display:flex;gap:8px';
       var who = document.createElement('span');
       who.textContent = c.author || '';
-      meta.appendChild(who);
+      if (window.crit.commentCard) window.crit.commentCard.appendAuthor(meta, c, who, '');
+      else meta.appendChild(who);
       if (c.resolved) {
         var resolvedTag = document.createElement('span');
         resolvedTag.style.color = 'var(--crit-green)';

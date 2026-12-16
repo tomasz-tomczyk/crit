@@ -8,11 +8,14 @@ import (
 )
 
 // ListedComment is a comment flattened for CLI/finish output. It embeds Comment
-// so new review.json fields are included automatically; Scope and Path are the
-// only list-specific additions.
+// so new review.json fields are included automatically. Scope and Path are
+// list-specific, and ResponseID/ResponseState name the finished review that
+// grouped the comment (the reviewer's state for that round), when there is one.
 type ListedComment struct {
-	Scope string  `json:"scope"`
-	Path  *string `json:"path,omitempty"`
+	Scope         string  `json:"scope"`
+	Path          *string `json:"path,omitempty"`
+	ResponseID    string  `json:"response_id,omitempty"`
+	ResponseState string  `json:"response_state,omitempty"`
 	Comment
 }
 
@@ -68,7 +71,28 @@ func listCommentsFromCritJSON(cj CritJSON, unresolvedOnly bool) []ListedComment 
 			out = append(out, toListedComment("line", path, c))
 		}
 	}
+	applyResponses(out, cj.Responses)
 	return out
+}
+
+// applyResponses stamps each listed comment with the latest response that
+// grouped it.
+func applyResponses(out []ListedComment, responses []Response) {
+	if len(responses) == 0 {
+		return
+	}
+	byComment := make(map[string]Response)
+	for _, r := range responses {
+		for _, id := range r.CommentIDs {
+			byComment[id] = r
+		}
+	}
+	for i := range out {
+		if r, ok := byComment[out[i].ID]; ok {
+			out[i].ResponseID = r.ID
+			out[i].ResponseState = r.State
+		}
+	}
 }
 
 func toListedComment(scope, path string, c Comment) ListedComment {

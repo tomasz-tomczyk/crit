@@ -79,7 +79,8 @@
           var a = document.createElement('span');
           a.className = 'comment-author-badge author-color-' + authorColorIndex(r.author);
           a.textContent = '@' + r.author;
-          meta.appendChild(a);
+          if (window.crit.commentCard) window.crit.commentCard.appendAuthor(meta, r, a, '@');
+          else meta.appendChild(a);
         }
         var ts = formatTime(r.created_at);
         if (ts) {

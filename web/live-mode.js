@@ -987,7 +987,8 @@
 
   // Finish Review (parity with code-review's finish flow)
   //
-  // - finishBtn text reflects unresolved count (Approve when 0, else Finish Review)
+  // - finishBtn shows the open-comment count; the default verdict is Approve
+  //   when 0, else Comment
   // - "no changes this round" warns when all unresolved comments were carried
   //   forward and the user hasn't acted this round
   // - waitingOverlay + clipboard + back-to-editing reuse the existing modal
@@ -1001,9 +1002,7 @@
     for (var i = 0; i < all.length; i++) {
       if (all[i] && !all[i].resolved) unresolved++;
     }
-    btn.textContent = unresolved === 0 ? 'Approve' : 'Finish Review';
-    btn.disabled = false;
-    btn.classList.add('btn-primary');
+    window.crit.response.setFinishButton(btn, { pending: unresolved });
     shared.lockFinishBtnIfStopped(btn);
   }
   registerPanelRefresh(updateFinishBtn);
@@ -1018,19 +1017,13 @@
       // round arriving) must kill any auto-close countdown — otherwise it
       // keeps ticking behind the dismissed overlay and closes the tab.
       shared.clearAutoCloseTimers();
-      if (btn) {
-        btn.disabled = false;
-        btn.classList.add('btn-primary');
-      }
       if (overlay) overlay.classList.remove('active');
       var edits = document.getElementById('waitingEdits');
       if (edits) edits.textContent = '';
       updateFinishBtn();
     } else if (s === 'waiting') {
       if (btn) {
-        btn.textContent = 'Waiting...';
-        btn.disabled = true;
-        btn.classList.remove('btn-primary');
+        window.crit.response.setFinishButton(btn, { waiting: true });
         shared.lockFinishBtnIfStopped(btn);
       }
       var edits2 = document.getElementById('waitingEdits');
@@ -1050,17 +1043,20 @@
     }
   }
 
-  async function doFinishReview() {
+  // response is the Finish dialog's {state, body}; the one-click button
+  // omits it and the server infers the state.
+  async function doFinishReview(response) {
     // Delegates DOM/clipboard/animation logic to crit.shared.runFinishReview;
     // this wrapper supplies the live-mode dedup flag and uiState wiring.
     return await shared.runFinishReview({
       dedup: finishInFlight,
+      response: response,
       checkConsent: function () { return state.promptChecks.confirmTrust(); },
       onApproved: function () { setUIState('waiting'); },
       onWaiting: function () { setUIState('waiting'); },
       onError: function (err) {
         console.error('[live-mode] finish review failed:', err);
-        showToast('Failed to finish review');
+        if (!err || !err.shownInDialog) showToast('Failed to finish review');
       },
     });
   }
@@ -1110,6 +1106,20 @@
       }
       doFinishReview();
     });
+
+    if (window.crit.response) {
+      window.crit.response.init({
+        getUnresolvedCount: function () {
+          var n = 0;
+          (state.comments || []).forEach(function (c) { if (c && !c.resolved) n++; });
+          return n;
+        },
+        onSubmit: function (response) {
+          if (state.uiState !== 'reviewing') return;
+          doFinishReview(response);
+        },
+      });
+    }
 
     var back = document.getElementById('backToEditing');
     if (back) back.addEventListener('click', function () { setUIState('reviewing'); });

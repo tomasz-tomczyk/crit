@@ -82,6 +82,7 @@ type writeFilesSnapshot struct {
 	// daemon-side mutators (set via s.SetStory) are actually persisted —
 	// buildCritJSON otherwise only preserves whatever was already on disk.
 	story                   *Story
+	responses               []Response
 	pendingRemoteDeletes    []RemoteRef
 	lastLoadedRemoteDeletes map[RemoteRef]struct{}
 	deletedCommentIDs       map[string]map[string]struct{}
@@ -140,6 +141,7 @@ func (s *Session) clearAllCommentData() {
 		anyComments = true
 	}
 	s.reviewComments = nil
+	s.responses = nil
 	s.deletedCommentIDs = nil
 	s.resolvedDirtyIDs = nil
 	s.ReviewRound = 1
@@ -185,6 +187,9 @@ func buildCritJSON(snap writeFilesSnapshot) (cj CritJSON, unloaded bool) {
 		cj.CWD = snap.cwd
 	}
 	cj.Story = snap.story
+	// Union with disk so a response another process wrote (a pull) survives
+	// this daemon's write.
+	cj.Responses, _ = mergeResponseLists(snap.responses, cj.Responses)
 	cj.PendingRemoteDeletes = reconcilePendingRemoteDeletes(
 		snap.pendingRemoteDeletes, cj.PendingRemoteDeletes, snap.lastLoadedRemoteDeletes,
 	)
@@ -299,7 +304,7 @@ func mergeFileSnapshotIntoCritJSON(cj *CritJSON, fs writeFileSnapshot, deleted m
 func critJSONIsEmpty(cj CritJSON) bool {
 	return len(cj.Files) == 0 && len(cj.ReviewComments) == 0 &&
 		cj.ShareURL == "" && cj.ShareBaseURL == "" && cj.DeleteToken == "" && cj.ShareScope == "" &&
-		cj.Story == nil && len(cj.PendingRemoteDeletes) == 0 && len(cj.ViewedFiles) == 0 &&
+		cj.Story == nil && len(cj.Responses) == 0 && len(cj.PendingRemoteDeletes) == 0 && len(cj.ViewedFiles) == 0 &&
 		len(cj.ChangeViewedFiles) == 0
 }
 
@@ -529,6 +534,7 @@ func (s *Session) snapshotForWrite(critPath string) writeFilesSnapshot {
 		cliArgs:                 s.CLIArgs,
 		cwd:                     s.CWD,
 		story:                   s.story,
+		responses:               append([]Response(nil), s.responses...),
 		pendingRemoteDeletes:    pendDeletes,
 		lastLoadedRemoteDeletes: lastLoaded,
 		deletedCommentIDs:       deletedByPath,
@@ -896,6 +902,9 @@ func (s *Session) mergeExternalCritJSON() bool {
 	changed = s.adoptExternalPinRoutes(&cj) || changed
 
 	changed = s.mergeReviewCommentsFromDisk(cj.ReviewComments) || changed
+	var responsesAdded bool
+	s.responses, responsesAdded = mergeResponseLists(s.responses, cj.Responses)
+	changed = responsesAdded || changed
 	s.mu.Unlock()
 
 	if changed {

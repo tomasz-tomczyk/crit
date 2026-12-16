@@ -82,12 +82,12 @@ crit migrate-xdg [--dry-run]       # Move ~/.crit.config.json and ~/.crit/ to th
 crit pull [pr-number]         # Fetch GitHub PR comments into the review file
 crit push [--dry-run] [--event <type>] [-m <msg>] [--commit <sha>] [pr]  # Post review comments as a GitHub PR review
 crit pr [num|url]             # Thin shim — forwards to `crit review --pr <n>`; no arg = PR for current branch
-crit fetch ...                # Fetch remote artefacts (see runFetch)
+crit fetch [--wait [--timeout <dur>] [--until <states>]]  # Pull crit-web comments and responses; --wait blocks for a crit-web response and prints the finish prompt
 crit comment <path>:<line[-end]> <body>         # Add a comment (no server needed)
 crit comment --selector <css> [--route <path>] <body>  # Pin a DOM element (live or HTML preview)
 crit comment --reply-to <id> [--resolve] <body> # Reply to a comment
 crit comment --json [--file <path>] [--author <name>]  # Bulk add comments from JSON (stdin or --file; - = stdin)
-crit share <file> [file...]   # Share files to crit-web, print URL
+crit share [--wait ...] <file> [file...]  # Share files to crit-web, print URL; --wait then waits like `crit fetch --wait`
 crit unpublish                # Remove shared review from crit-web
 crit config [--generate]      # Print resolved config (or starter template)
 crit install <agent>          # Install integration config for an AI tool
@@ -214,7 +214,7 @@ CI runs E2E on PRs via `.github/workflows/test.yml`; a separate `coverage.yml` u
 
 `share_integration_test.go` exercises the crit ↔ crit-web share flow. When modifying share logic, the share payload, comment sync, or any crit-web interaction:
 
-1. Run: `make e2e-share` (or `./scripts/e2e-share.sh`)
+1. Run: `make e2e-share` (self-hosted, then hosted crit-web; or `./scripts/e2e-share.sh [--hosted]`). Set `CRIT_OLD_WEB_DIR` and `CRIT_OLD_BINARY` to also run the old crit-web / old CLI compatibility tests
 2. Add new test cases for new share functionality — name them `TestShareSync*`
 3. Inspect on web: `./scripts/e2e-share.sh --serve` starts crit-web and logs review URLs
 
@@ -238,7 +238,7 @@ All routes wrapped with `s.withReady` return 503 until session init completes �
 
 Session-scoped:
 
-- `GET  /api/health` — liveness probe (no readiness gate; used for daemon health checks); `{status, browser_clients, api_version}` — bump `APIVersion` only for breaking HTTP API changes; missing `api_version` = 0
+- `GET  /api/health` — liveness probe (no readiness gate; used for daemon health checks); `{status, browser_clients, review_clients, api_version}` (`review_clients` = review-cycle requests waiting for a finish) — bump `APIVersion` only for breaking HTTP API changes; missing `api_version` = 0
 - `GET  /api/qr` — QR code for current shared URL
 - `POST /api/shutdown?pid=<daemon pid>` - graceful stop, same path as SIGTERM; CLI-only (403 on `Sec-Fetch-Site`/`Origin`), 409 when `pid` is another daemon's (checked before readiness, so also during init)
 - `GET  /api/session` — session metadata
@@ -246,7 +246,9 @@ Session-scoped:
 - `GET  /api/review-cycle` — review-cycle metadata (round number, edits-since-last)
 - `POST /api/share` — perform a share (POST to crit-web `/api/reviews`); returns URL+delete_token
 - `POST /api/share-url` / `DELETE /api/share-url` — persist or unpublish shared URL
-- `POST /api/finish` — write review file, return prompt for agent
+- `POST /api/finish` — write review file, return prompt for agent. Optional JSON body `{state, body}`: `state` is `commented` | `approved` | `changes_requested`, `body` an optional summary. No state → approved when no comment is unresolved, else commented. Appends a response to the review file's `responses`
+- `GET  /api/responses` — the review's responses (finished reviews), oldest first
+- `POST /api/responses/merge` — merge crit-web responses the browser pulled through the proxy_auth popup relay (`{responses: [...]}` in crit-web's shape)
 - `GET  /api/events` — SSE stream (file-changed, edit-detected, server-shutdown)
 - `GET  /api/wait-for-event` — long-poll until finish (used by `crit` daemon mode)
 - `POST /api/round-complete` — agent signals all edits done; triggers new round

@@ -123,3 +123,16 @@ func ReorderFlagsFirst(args []string, boolFlags map[string]bool) []string {
 	}
 	return append(flags, positional...)
 }
+
+// ShellQuoteArg quotes a single CLI arg using POSIX single-quote syntax when
+// it contains whitespace or shell metacharacters; returns it unchanged
+// otherwise. Single quotes inside the arg are escaped as '\”.
+func ShellQuoteArg(a string) string {
+	if a == "" {
+		return `''`
+	}
+	if !strings.ContainsAny(a, " \t\n\"'\\$`*?[]{}();&|<>#~!") {
+		return a
+	}
+	return "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
+}

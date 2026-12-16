@@ -358,7 +358,7 @@ func TestShareExisting_NoPutKeepsSharedLines(t *testing.T) {
 	paths := []string{"plan.md"}
 	comments, _ := LoadCommentsForShare(critPath, paths, "")
 	cj := readPlacementReview(t, critPath)
-	cj.LastShareHash = computeShareHash(files, comments)
+	cj.LastShareHash = computeShareHash(files, comments, nil)
 	data, err := json.Marshal(cj)
 	if err != nil {
 		t.Fatal(err)
@@ -367,7 +367,7 @@ func TestShareExisting_NoPutKeepsSharedLines(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := runShareExisting(cj, critPath, files, paths, ts.URL, "", "", "", "", false); err != nil {
+	if err := runShareExisting(cj, critPath, files, paths, ts.URL, "", "", "", "", shareOutput{}); err != nil {
 		t.Fatal(err)
 	}
 	if putCalled {

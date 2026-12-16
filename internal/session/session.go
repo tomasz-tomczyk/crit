@@ -80,10 +80,16 @@ func stampWithFocus(c Comment, f Focus) Comment { return StampWithFocus(c, f) }
 
 // Reply represents a single reply in a comment thread.
 type Reply struct {
-	ID        string `json:"id"`
-	Body      string `json:"body"`
-	Author    string `json:"author,omitempty"`
-	UserID    string `json:"user_id,omitempty"`
+	ID     string `json:"id"`
+	Body   string `json:"body"`
+	Author string `json:"author,omitempty"`
+	UserID string `json:"user_id,omitempty"`
+	// AuthorType is crit-web's author kind for a pulled reply ("user",
+	// "identity" or "service_account"). Empty for local replies.
+	AuthorType string `json:"author_type,omitempty"`
+	// WebID is crit-web's id for a reply pulled from it; a share sends it
+	// back so crit-web finds the stored reply.
+	WebID     string `json:"web_id,omitempty"`
 	CreatedAt string `json:"created_at"`
 	// ReviewRound is the review round during which this reply was authored.
 	// Used by the per-round timeline to scope reply visibility independently
@@ -153,10 +159,18 @@ type Comment struct {
 	DriftedOnRound int    `json:"drifted_on_round,omitempty"`
 	Author         string `json:"author,omitempty"`
 	UserID         string `json:"user_id,omitempty"`
-	Scope          string `json:"scope,omitempty"`
-	CreatedAt      string `json:"created_at"`
-	UpdatedAt      string `json:"updated_at"`
-	Resolved       bool   `json:"resolved,omitempty"`
+	// AuthorType is crit-web's author kind for a pulled comment ("user",
+	// "identity" or "service_account"). The UI shows a bot badge for
+	// service accounts. Empty for local comments.
+	AuthorType string `json:"author_type,omitempty"`
+	Scope      string `json:"scope,omitempty"`
+	// WebID is crit-web's id for a comment pulled from it. A web response
+	// lists its comments by these ids, and a share sends it back so crit-web
+	// finds the stored comment.
+	WebID     string `json:"web_id,omitempty"`
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
+	Resolved  bool   `json:"resolved,omitempty"`
 	// ResolvedRound is the review round during which Resolved transitioned
 	// false -> true. Cleared to 0 when Resolved transitions back to false.
 	// Legacy comments lacking this field are treated as zero on read; the
@@ -510,6 +524,10 @@ type Session struct {
 
 	reviewComments []Comment
 
+	// responses holds the finished-review records from review.json, oldest
+	// first (local Finish and, after a pull, crit-web). Read/write under s.mu.
+	responses []Response
+
 	// story is the loaded narrative from review.json (nil unless `crit story`
 	// ingested one). Read/write under s.mu; surfaced via GetSessionInfo.
 	story *Story
@@ -681,6 +699,12 @@ type CritJSON struct {
 	// buildCritJSON): as long as the field exists here, an externally-set story
 	// survives the debounced writes.
 	Story *Story `json:"story,omitempty"`
+
+	// Responses lists every finished review, oldest first: the state the
+	// reviewer chose, an optional summary and the comments of that round.
+	// Absent in review files written before responses existed; those load as
+	// an empty list.
+	Responses []Response `json:"responses,omitempty"`
 }
 
 // RemoteDeletesFor returns one provider's pending delete operations.
@@ -2918,6 +2942,9 @@ func (s *Session) loadCritJSONLocked() {
 
 	// Restore the story (nil if none), so GetSessionInfo can surface it.
 	s.story = cj.Story
+
+	// Restore finished-review responses.
+	s.responses = append([]Response(nil), cj.Responses...)
 
 	// Restore pending DELETE intents so they survive across daemon restarts.
 	s.pendingRemoteDeletes = append([]RemoteRef(nil), cj.PendingRemoteDeletes...)

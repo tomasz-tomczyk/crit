@@ -1,7 +1,7 @@
 // Package main is the share-transport E2E fixture: a minimal stand-in for a
-// crit-web instance, implementing only the four endpoints the local crit
-// server calls when sharing (POST/PUT/DELETE /api/reviews and
-// GET /api/reviews/:token/comments).
+// crit-web instance, implementing only the endpoints the local crit server
+// calls when sharing (POST/PUT/DELETE /api/reviews and
+// GET /api/reviews/:token/comments, /responses and /status).
 //
 // Its purpose is to let the share-transport Playwright project drive the real
 // browser Share flow (share -> pull -> re-share -> unpublish) end to end
@@ -12,6 +12,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -37,6 +39,20 @@ type review struct {
 	DeleteToken string            `json:"delete_token"`
 	ReviewRound int               `json:"review_round"`
 	Comments    []json.RawMessage `json:"comments"`
+	Responses   []response        `json:"responses"`
+}
+
+// response is a response submitted on the hosted page, in the shape of
+// crit-web's GET /api/reviews/:token/responses.
+type response struct {
+	ID          string `json:"id"`
+	ReviewRound int    `json:"review_round"`
+	State       string `json:"state"`
+	Body        string `json:"body"`
+	Author      string `json:"author"`
+	AuthorType  string `json:"author_type"`
+	SubmittedAt string `json:"submitted_at"`
+	Origin      string `json:"origin"`
 }
 
 type fixture struct {
@@ -69,6 +85,7 @@ func main() {
 	mux.HandleFunc("/api/reviews/", f.handleReviewByToken)
 	mux.HandleFunc("/api/share-policy", f.handleSharePolicy)
 	mux.HandleFunc("/__seed-comment", f.handleSeedComment)
+	mux.HandleFunc("/__seed-response", f.handleSeedResponse)
 	mux.HandleFunc("/__config", f.handleConfig)
 	mux.HandleFunc("/__log", f.handleLog)
 	mux.HandleFunc("/__reset", f.handleReset)
@@ -143,13 +160,12 @@ func (f *fixture) deleteReview(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotFound)
 }
 
-// GET /api/reviews/:token/comments lists seeded comments; PUT /api/reviews/:token
-// upserts the review and bumps its round.
+// GET /api/reviews/:token/comments lists seeded comments, /responses the
+// seeded responses and /status the responses in the current round (with an
+// ETag); PUT /api/reviews/:token upserts the review and bumps its round.
 func (f *fixture) handleReviewByToken(w http.ResponseWriter, r *http.Request) {
 	f.record(r)
-	rest := strings.TrimPrefix(r.URL.Path, "/api/reviews/")
-	token := strings.TrimSuffix(rest, "/comments")
-	isComments := strings.HasSuffix(rest, "/comments")
+	token, sub, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/reviews/"), "/")
 
 	f.mu.Lock()
 	rev, ok := f.reviews[token]
@@ -160,12 +176,19 @@ func (f *fixture) handleReviewByToken(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
-	case isComments && r.Method == http.MethodGet:
+	case sub == "comments" && r.Method == http.MethodGet:
 		f.mu.Lock()
 		comments := append([]json.RawMessage{}, rev.Comments...)
 		f.mu.Unlock()
 		writeJSON(w, http.StatusOK, comments)
-	case !isComments && r.Method == http.MethodPut:
+	case sub == "responses" && r.Method == http.MethodGet:
+		f.mu.Lock()
+		responses := append([]response{}, rev.Responses...)
+		f.mu.Unlock()
+		writeJSON(w, http.StatusOK, responses)
+	case sub == "status" && r.Method == http.MethodGet:
+		f.writeStatus(w, r, rev)
+	case sub == "" && r.Method == http.MethodPut:
 		f.mu.Lock()
 		rev.ReviewRound++
 		round := rev.ReviewRound
@@ -178,6 +201,62 @@ func (f *fixture) handleReviewByToken(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// writeStatus answers GET /api/reviews/:token/status like crit-web: the
+// responses in the current round, a strong ETag, and 304 on a match.
+func (f *fixture) writeStatus(w http.ResponseWriter, r *http.Request, rev *review) {
+	f.mu.Lock()
+	inRound := []map[string]any{}
+	for _, resp := range rev.Responses {
+		if resp.ReviewRound != rev.ReviewRound {
+			continue
+		}
+		inRound = append(inRound, map[string]any{
+			"id": resp.ID, "state": resp.State, "submitted_at": resp.SubmittedAt,
+			"author": resp.Author, "author_type": resp.AuthorType, "author_user_id": nil,
+			"origin": resp.Origin, "is_review_owner": false,
+		})
+	}
+	body, _ := json.Marshal(map[string]any{
+		"review_round": rev.ReviewRound, "latest_response": nil, "responses_in_round": inRound,
+	})
+	f.mu.Unlock()
+
+	sum := sha256.Sum256(body)
+	etag := `"` + hex.EncodeToString(sum[:8]) + `"`
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(body)
+}
+
+// POST /__seed-response?token=<token> stands in for someone submitting a
+// response on the hosted page: {"id", "state", "body", "author"} lands in
+// the review's current round.
+func (f *fixture) handleSeedResponse(w http.ResponseWriter, r *http.Request) {
+	var resp response
+	if err := json.NewDecoder(r.Body).Decode(&resp); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	rev, ok := f.reviews[r.URL.Query().Get("token")]
+	if !ok {
+		http.Error(w, "unknown token", http.StatusNotFound)
+		return
+	}
+	resp.ReviewRound = rev.ReviewRound
+	resp.AuthorType = "user"
+	resp.Origin = "web"
+	resp.SubmittedAt = "2026-01-01T00:00:00Z"
+	rev.Responses = append(rev.Responses, resp)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // GET /api/share-policy — the local server proxies this to populate the org

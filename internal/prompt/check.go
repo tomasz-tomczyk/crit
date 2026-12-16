@@ -66,6 +66,9 @@ func sampleContext(mode string, approved bool) Context {
 	ctx := Context{
 		Mode:                   mode,
 		Approved:               approved,
+		State:                  "commented",
+		Summary:                "Example summary",
+		Responder:              "Example reviewer",
 		ReviewPath:             reviewPath,
 		CommentsCmd:            "crit comments --json " + reviewPath,
 		CommentsAllCmd:         "crit comments --json --all " + reviewPath,
@@ -85,6 +88,7 @@ func sampleContext(mode string, approved bool) Context {
 		ctx.InternalSessionMode = "git"
 	}
 	if approved {
+		ctx.State = "approved"
 		ctx.UnresolvedCount = 0
 		ctx.FilesWithComments = nil
 		ctx.CommentsUnresolvedJSON = "[]"

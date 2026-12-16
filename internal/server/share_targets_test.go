@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/tomasz-tomczyk/crit/internal/config"
@@ -56,9 +57,12 @@ func TestTargetAwareEndpointRejectsUnknownURL(t *testing.T) {
 }
 
 func TestPullUsesBoundShareBaseURLPathPrefix(t *testing.T) {
-	var gotPath string
+	var gotPaths []string
+	var mu sync.Mutex
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.URL.Path
+		mu.Lock()
+		gotPaths = append(gotPaths, r.URL.Path)
+		mu.Unlock()
 		_ = json.NewEncoder(w).Encode([]any{})
 	}))
 	t.Cleanup(upstream.Close)
@@ -78,8 +82,11 @@ func TestPullUsesBoundShareBaseURLPathPrefix(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
 	}
-	if gotPath != "/crit/api/reviews/abc123/comments" {
-		t.Fatalf("pull path=%q, want /crit/api/reviews/abc123/comments", gotPath)
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{"/crit/api/reviews/abc123/comments", "/crit/api/reviews/abc123/responses"}
+	if strings.Join(gotPaths, " ") != strings.Join(want, " ") {
+		t.Fatalf("pull paths=%q, want %q", gotPaths, want)
 	}
 }
 
