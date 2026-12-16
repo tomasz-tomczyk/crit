@@ -1,6 +1,7 @@
 package vcs
 
 import (
+	"path/filepath"
 	"strings"
 )
 
@@ -65,4 +66,23 @@ func parseJJRenamePaths(path string) (oldPath, newPath string) {
 	oldPath = strings.Trim(strings.TrimSpace(path[:idx]), "{}")
 	newPath = strings.Trim(strings.TrimSpace(path[idx+4:]), "{}")
 	return oldPath, newPath
+}
+
+// parseJJDiffStat counts changes after the first hunk header, skipping the
+// ---/+++ file headers without allocating a DiffLine for every changed line.
+func parseJJDiffStat(out string) map[string]NumstatEntry {
+	stats := make(map[string]NumstatEntry)
+	for chunk := range strings.SplitSeq(out, "\ndiff --git ") {
+		header, body, _ := strings.Cut(chunk, "\n@@ ")
+		path := gitDiffChunkPath(strings.Split(header, "\n"))
+		if path == "" {
+			continue
+		}
+		// A path can be a substring of the entire diff. Keep only its bytes.
+		stats[filepath.FromSlash(strings.Clone(path))] = NumstatEntry{
+			Additions: strings.Count(body, "\n+"),
+			Deletions: strings.Count(body, "\n-"),
+		}
+	}
+	return stats
 }

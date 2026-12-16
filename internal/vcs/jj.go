@@ -370,11 +370,7 @@ func (j *JJVCS) DiffNumstat(baseRef, dir string) (map[string]NumstatEntry, error
 	if err != nil {
 		return nil, err
 	}
-	out, err := JJCommandInDir(dir, "diff", "--stat", "--from", jjCommitRevset(base), "--to", "@")
-	if err != nil {
-		return nil, err
-	}
-	return parseSaplingDiffStat(out), nil
+	return jjNumstat(dir, jjCommitRevset(base), "@")
 }
 
 func (j *JJVCS) DiffNumstatBetweenSHAs(baseSHA, headSHA, dir string) (map[string]NumstatEntry, error) {
@@ -389,11 +385,18 @@ func (j *JJVCS) DiffNumstatBetweenSHAs(baseSHA, headSHA, dir string) (map[string
 	if err != nil {
 		return nil, err
 	}
-	out, err := JJCommandInDir(dir, "diff", "--stat", "--from", jjCommitRevset(base), "--to", jjCommitRevset(head))
+	return jjNumstat(dir, jjCommitRevset(base), jjCommitRevset(head))
+}
+
+// jj diff --stat scales its bars and truncates paths to fit the terminal.
+// Request the path prefixes that gitDiffChunkPath expects even if disabled locally.
+func jjNumstat(dir, from, to string) (map[string]NumstatEntry, error) {
+	out, err := JJCommandInDir(dir, "diff", "--git", "--config", "diff.git.show-path-prefix=true",
+		"--context", "0", "--from", from, "--to", to)
 	if err != nil {
 		return nil, err
 	}
-	return parseSaplingDiffStat(out), nil
+	return parseJJDiffStat(out), nil
 }
 
 func (j *JJVCS) UserName() string { return jjUserName() }
