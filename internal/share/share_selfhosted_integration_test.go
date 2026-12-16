@@ -364,10 +364,13 @@ func TestSelfhostedExportWithAuthToken(t *testing.T) {
 	if err := json.NewDecoder(resp2.Body).Decode(&exportBody); err != nil {
 		t.Fatalf("decode export comments: %v", err)
 	}
-	for _, key := range []string{"review_round", "share_url", "delete_token", "files"} {
+	for _, key := range []string{"review_round", "share_url", "files"} {
 		if exportBody[key] == nil {
 			t.Errorf("export comments missing %q: %+v", key, exportBody)
 		}
+	}
+	if _, leaked := exportBody["delete_token"]; leaked {
+		t.Errorf("export comments must not include delete_token: %+v", exportBody)
 	}
 
 	// Verify the comment we shared came back with our user attribution.
