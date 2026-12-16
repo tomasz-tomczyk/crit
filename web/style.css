@@ -7709,6 +7709,7 @@ button.file-header-chevron:focus-visible { outline: 2px solid var(--crit-brand);
 .crit-response-summary[aria-invalid="true"] { border-color: var(--crit-red); }
 .crit-response-error { margin-top: 6px; font-size: 12px; font-weight: 500; color: var(--crit-red); }
 .crit-response-error[hidden] { display: none; }
+.crit-response-control .btn[aria-busy="true"] { cursor: progress; opacity: 0.6; }
 
 /* Footer: submit only, right-aligned */
 .crit-response-actions {

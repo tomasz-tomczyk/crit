@@ -550,6 +550,7 @@
     if (serverStopped) return null;
     if (dedup && typeof dedup.busy === 'function' && dedup.busy()) return null;
     if (dedup && typeof dedup.set === 'function') dedup.set();
+    setFinishBusy(true);
     try {
       if (typeof o.checkConsent === 'function') {
         var consentOk = await o.checkConsent();
@@ -572,19 +573,39 @@
             return null;
           }
         }
-        throw new Error('Finish review failed: HTTP ' + resp.status);
+        var text = '';
+        try { text = (await resp.text()).trim(); } catch (_) { /* keep the generic message */ }
+        var httpErr = new Error('Finish review failed: HTTP ' + resp.status);
+        httpErr.finishMessage = text || 'Could not finish the review (HTTP ' + resp.status + ').';
+        throw httpErr;
       }
       var data = await resp.json();
       return await showFinishResult(data, o);
     } catch (err) {
+      // Shown in the Finish dialog: a toast would sit behind the modal.
+      var api = typeof window !== 'undefined' && window.crit && window.crit.response;
+      if (err && api && api.showFinishError) {
+        err.shownInDialog = api.showFinishError(err.finishMessage || 'Could not reach crit. Check that it is still running.');
+      }
       if (typeof o.onError === 'function') {
         o.onError(err);
         return null;
       }
       throw err;
     } finally {
+      setFinishBusy(false);
       if (dedup && typeof dedup.clear === 'function') dedup.clear();
     }
+  }
+
+  // setFinishBusy shows the pending state on the Finish buttons while a
+  // finish is sent, and always clears it when the request ends, failed or
+  // not, so Finish never stays stuck. A stopped session keeps its lock.
+  function setFinishBusy(on) {
+    var api = typeof window !== 'undefined' && window.crit && window.crit.response;
+    if (!api || !api.setBusy) return;
+    api.setBusy(on);
+    if (!on) lockFinishBtnIfStopped(document.getElementById('finishBtn'));
   }
 
   // remoteResponseNote names a crit-web response that finished the review,
@@ -605,6 +626,9 @@
   async function showFinishResult(data, opts) {
     var o = opts || {};
     var approved = !!data.approved;
+    var responseApi = typeof window !== 'undefined' && window.crit && window.crit.response;
+    // The review is finished: the Finish dialog starts a fresh draft.
+    if (responseApi && responseApi.resetDraft) responseApi.resetDraft();
     var prompt = typeof data.prompt === 'string' ? data.prompt : 'I reviewed the changes, no feedback, good to go!';
 
     var dialog = document.getElementById('waitingDialog');
@@ -633,7 +657,6 @@
         spawnConfetti(dialog.querySelector('.waiting-header'));
       }
     }
-    var responseApi = typeof window !== 'undefined' && window.crit && window.crit.response;
     if (headingEl) {
       var heading = approved ? 'Approved' : 'Review Complete';
       if (responseApi) heading = responseApi.finishHeading(data.state, approved);

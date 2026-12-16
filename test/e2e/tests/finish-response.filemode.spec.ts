@@ -130,6 +130,49 @@ test.describe('Finish review — split control and dialog', () => {
     await expect(dialog.getByRole('radio', { name: /^Comment/ })).toBeChecked();
   });
 
+  test('a failed finish shows its error in the dialog, keeps the draft and can be sent again', async ({ page, request }) => {
+    await addComment(request, await firstFilePath(request), 1, 'Check this');
+    await loadPage(page);
+    const finishBtn = page.locator('#finishBtn');
+    const toggle = page.locator('#responseToggle');
+    const dialog = page.locator('#responseDialog');
+    const summary = page.locator('#responseSummary');
+    const error = page.locator('#responseError');
+
+    // Hold the first finish so the pending state can be seen, then fail it.
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    await page.route('**/api/finish', async (route) => {
+      await held;
+      await route.fulfill({ status: 500, contentType: 'text/plain', body: 'writing review file: disk full\n' });
+    }, { times: 1 });
+
+    await toggle.click();
+    await page.keyboard.press('r');
+    await summary.fill('Keep me');
+    await page.locator('#responseSubmit').click();
+    await expect(finishBtn).toHaveAttribute('aria-busy', 'true');
+    await expect(finishBtn).toBeDisabled();
+    await expect(toggle).toBeDisabled();
+    release();
+
+    await expect(dialog).toBeVisible();
+    await expect(error).toHaveText('writing review file: disk full');
+    await expect(summary).toHaveAttribute('aria-invalid', 'true');
+    await expect(summary).toHaveValue('Keep me');
+    await expect(dialog.getByRole('radio', { name: /^Request changes/ })).toBeChecked();
+    await expect(finishBtn).not.toHaveAttribute('aria-busy');
+    await expect(finishBtn).toBeEnabled();
+    await expect(toggle).toBeEnabled();
+    await expect(page.locator('#waitingOverlay')).not.toHaveClass(/active/);
+
+    const finish = page.waitForRequest(r => r.url().endsWith('/api/finish') && r.method() === 'POST');
+    await page.locator('#responseSubmit').click();
+    expect((await finish).postDataJSON()).toEqual({ state: 'changes_requested', body: 'Keep me' });
+    await expect(page.locator('#waitingOverlay')).toHaveClass(/active/);
+    await expect(finishBtn).toContainText('Waiting for agent');
+  });
+
   test('Approve with an open comment via the A key and Cmd/Ctrl+Enter', async ({ page, request }) => {
     await addComment(request, await firstFilePath(request), 1, 'Rename this');
     await loadPage(page);

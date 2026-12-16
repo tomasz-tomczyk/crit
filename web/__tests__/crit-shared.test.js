@@ -543,6 +543,50 @@ test('runFinishReview onError catches and returns null', async () => {
   assert.match(String(captured), /HTTP 500/);
 });
 
+// The Finish dialog API runFinishReview talks to, recording each call.
+function stubResponseApi(win) {
+  const calls = { busy: [], errors: [], resets: 0 };
+  win.crit.response = {
+    setBusy(on) { calls.busy.push(on); },
+    showFinishError(message) { calls.errors.push(message); return true; },
+    resetDraft() { calls.resets++; },
+    finishHeading() { return 'Review Complete'; },
+  };
+  return calls;
+}
+
+test('runFinishReview shows a server error in the dialog and clears the busy state', async () => {
+  const fetch = async () => ({ ok: false, status: 400, text: async () => 'invalid response state\n' });
+  const { shared: s, win } = makeFinishSandbox(fetch, { writeText: async () => {} });
+  const calls = stubResponseApi(win);
+  let captured = null;
+  const result = await s.runFinishReview({ response: { state: 'approved' }, onError: (e) => { captured = e; } });
+  assert.equal(result, null);
+  assert.deepEqual(calls.busy, [true, false]);
+  assert.deepEqual(calls.errors, ['invalid response state']);
+  assert.equal(captured.shownInDialog, true);
+  assert.equal(calls.resets, 0, 'a failed finish keeps the draft');
+});
+
+test('runFinishReview recovers when the request fails outright', async () => {
+  const fetch = async () => { throw new TypeError('Failed to fetch'); };
+  const { shared: s, win } = makeFinishSandbox(fetch, { writeText: async () => {} });
+  const calls = stubResponseApi(win);
+  await s.runFinishReview({ onError: () => {} });
+  assert.deepEqual(calls.busy, [true, false]);
+  assert.deepEqual(calls.errors, ['Could not reach crit. Check that it is still running.']);
+});
+
+test('runFinishReview resets the draft after a finish succeeds', async () => {
+  const fetch = async () => ({ ok: true, json: async () => ({ approved: false, prompt: 'p' }) });
+  const { shared: s, win } = makeFinishSandbox(fetch, { writeText: async () => {} });
+  const calls = stubResponseApi(win);
+  await s.runFinishReview({ onWaiting: () => {} });
+  assert.equal(calls.resets, 1);
+  assert.deepEqual(calls.busy, [true, false]);
+  assert.deepEqual(calls.errors, []);
+});
+
 // ----- close_on_approve_after_ms (auto-close after approve) -----
 // A richer DOM stub than makeFinishSandbox: elements form a real parent/child
 // tree (so ensureCloseCancelBtn's `messageEl.parentNode.insertBefore(...)`

@@ -1056,7 +1056,7 @@
       onWaiting: function () { setUIState('waiting'); },
       onError: function (err) {
         console.error('[live-mode] finish review failed:', err);
-        showToast('Failed to finish review');
+        if (!err || !err.shownInDialog) showToast('Failed to finish review');
       },
     });
   }

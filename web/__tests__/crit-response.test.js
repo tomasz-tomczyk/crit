@@ -199,3 +199,22 @@ test('setFinishButton renders the count, title and waiting state', () => {
   assert.equal(toggle.getAttribute('aria-disabled'), null);
   delete byId.responseToggle;
 });
+
+test('setBusy disables the Finish buttons with aria-busy and enables them again', () => {
+  for (const id of ['finishBtn', 'responseToggle', 'responseSubmit']) byId[id] = makeEl('button');
+  response.setBusy(true);
+  for (const id of ['finishBtn', 'responseToggle', 'responseSubmit']) {
+    assert.equal(byId[id].disabled, true, id);
+    assert.equal(byId[id].getAttribute('aria-busy'), 'true', id);
+  }
+  response.setBusy(false);
+  for (const id of ['finishBtn', 'responseToggle', 'responseSubmit']) {
+    assert.equal(byId[id].disabled, false, id);
+    assert.equal(byId[id].getAttribute('aria-busy'), null, id);
+    delete byId[id];
+  }
+});
+
+test('showFinishError reports false before the dialog is wired', () => {
+  assert.equal(response.showFinishError('boom'), false);
+});

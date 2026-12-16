@@ -256,6 +256,27 @@
     return el.disabled || el.getAttribute('aria-disabled') === 'true';
   }
 
+  // setBusy shows that a finish is being sent: both header halves and the
+  // dialog's submit button are disabled with aria-busy. Turning it off
+  // enables them again; the caller re-applies any lock it owns (a stopped
+  // session).
+  function setBusy(on) {
+    ['finishBtn', 'responseToggle', 'responseSubmit'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.disabled = !!on;
+      if (on) el.setAttribute('aria-busy', 'true');
+      else el.removeAttribute('aria-busy');
+    });
+  }
+
+  // showFinishError is set by init: it opens the dialog with a message in
+  // its error line. A toast would sit behind the modal dialog.
+  var showFinishError = function () { return false; };
+  // resetDraft is set by init: it clears the summary and the picked verdict
+  // after a finish succeeds.
+  var resetDraft = function () {};
+
   // init wires the Finish dialog. opts:
   //   onSubmit({state, body}) — the mode's finish; called after the dialog closes.
   //   getUnresolvedCount()    — open comments, for the default verdict.
@@ -269,6 +290,7 @@
     var form = dialog.querySelector('form');
     var summary = dialog.querySelector('textarea');
     var error = dialog.querySelector('.crit-response-error');
+    var emptyMessage = error.textContent.trim();
     var picked = false;
 
     mirrorDisabled(finishBtn, toggle);
@@ -286,7 +308,8 @@
     function checkedRadio() {
       return form.querySelector('input[name="state"]:checked');
     }
-    function showError() {
+    function showError(message) {
+      error.textContent = message || emptyMessage;
       error.hidden = false;
       summary.setAttribute('aria-invalid', 'true');
       summary.setAttribute('aria-describedby', error.id);
@@ -298,17 +321,29 @@
       summary.removeAttribute('aria-describedby');
     }
 
-    function open() {
-      if (isInert(toggle)) return;
+    function show() {
       if (!picked) {
         var radio = radioFor(defaultState(pending()));
         if (radio) radio.checked = true;
       }
       toggle.setAttribute('aria-expanded', 'true');
-      dialog.showModal();
+      if (!dialog.open) dialog.showModal();
+    }
+
+    function open() {
+      if (isInert(toggle)) return;
+      show();
       var checked = checkedRadio();
       if (checked) checked.focus();
     }
+
+    // A failed finish reopens the dialog with the error, keeping the
+    // verdict and summary the reader sent.
+    showFinishError = function (message) {
+      show();
+      showError(message);
+      return true;
+    };
 
     toggle.addEventListener('click', open);
     dialog.addEventListener('close', function () {
@@ -375,12 +410,18 @@
         showError();
         return;
       }
+      // The summary and the verdict stay until the finish succeeds
+      // (resetDraft), so a failed send can be tried again as it was.
       dialog.close();
-      summary.value = '';
-      picked = false;
       clearError();
       if (typeof o.onSubmit === 'function') o.onSubmit({ state: checked.value, body: body });
     });
+
+    resetDraft = function () {
+      summary.value = '';
+      picked = false;
+      clearError();
+    };
   }
 
   var api = {
@@ -394,6 +435,9 @@
     finishHeading: finishHeading,
     finishAnnouncement: finishAnnouncement,
     setFinishButton: setFinishButton,
+    setBusy: setBusy,
+    showFinishError: function (message) { return showFinishError(message); },
+    resetDraft: function () { resetDraft(); },
     buildHistoryItem: buildHistoryItem,
     renderHistory: renderHistory,
     loadHistory: loadHistory,

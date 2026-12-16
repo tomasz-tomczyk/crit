@@ -7724,7 +7724,7 @@
       checkConsent: function () { return promptChecks.confirmTrust(); },
       onError: function (err) {
         console.error('Error finishing review:', err);
-        showMiniToast('Failed to finish review');
+        if (!err || !err.shownInDialog) showMiniToast('Failed to finish review');
       },
     }, finishResultHandlers()));
   }
