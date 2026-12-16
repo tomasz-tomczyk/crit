@@ -46,9 +46,10 @@ test.describe('Finish review on a phone', () => {
       width: document.documentElement.clientWidth,
       height: document.documentElement.clientHeight,
     }));
-    // Poll: the open animation scales the sheet for 160ms.
-    await expect.poll(async () => Math.round((await box(dialog)).bottom)).toBe(view.height);
-    await expect.poll(async () => Math.round((await box(dialog)).width)).toBe(view.width);
+    // The open animation scales the sheet for 160ms; measure after it ends.
+    await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    expect(Math.round((await box(dialog)).bottom)).toBe(view.height);
+    expect(Math.round((await box(dialog)).width)).toBe(view.width);
 
     for (const row of await dialog.locator('.crit-response-state').all()) {
       expect((await box(row)).height).toBeGreaterThanOrEqual(48);
