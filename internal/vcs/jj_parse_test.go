@@ -35,10 +35,23 @@ func TestParseJJDiffSummary(t *testing.T) {
 }
 
 func TestParseJJDiffStat(t *testing.T) {
-	got := parseSaplingDiffStat("app.go  | 2 +-\nnew.txt | 1 +\n2 files changed, 2 insertions(+), 1 deletion(-)")
+	got := parseJJDiffStat(`diff --git a/app.go b/app.go
+--- a/app.go
++++ b/app.go
+@@ -1 +1 @@
+--- old
++++ new
+@@ -8,0 +9 @@
++more
+diff --git a/gone.txt b/gone.txt
+--- a/gone.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-removed
+`)
 	want := map[string]NumstatEntry{
-		"app.go":  {Additions: 1, Deletions: 1},
-		"new.txt": {Additions: 1, Deletions: 0},
+		"app.go":   {Additions: 2, Deletions: 1},
+		"gone.txt": {Deletions: 1},
 	}
 	assertNumstatEqual(t, got, want)
 }

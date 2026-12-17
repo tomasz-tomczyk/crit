@@ -414,6 +414,10 @@ func TestJJVCS_HasObject(t *testing.T) {
 }
 
 func TestJJVCS_DiffNumstat(t *testing.T) {
+	config := filepath.Join(t.TempDir(), "config.toml")
+	writeFile(t, config, "diff.git.show-path-prefix = false\n")
+	t.Setenv("JJ_CONFIG", config)
+	t.Setenv("COLUMNS", "40")
 	dir := initTestJJRepoWithLocalMain(t)
 	j := &JJVCS{}
 	if got, err := j.DiffNumstat("", dir); err != nil || got != nil {
@@ -421,16 +425,26 @@ func TestJJVCS_DiffNumstat(t *testing.T) {
 	}
 
 	base := runJJ(t, dir, "log", "-r", "bookmarks(exact:\"main\")", "--no-graph", "-T", "commit_id")
-	if err := os.WriteFile(filepath.Join(dir, "app.txt"), []byte("base\nadd\n"), 0o644); err != nil {
-		t.Fatal(err)
+	longPath := filepath.Join("sub", strings.Repeat("long name ", 6)+"file.txt")
+	writeFile(t, filepath.Join(dir, longPath), strings.Repeat("added\n", 500))
+	writeFile(t, filepath.Join(dir, "app.txt"), "changed\nagain\n")
+	want := map[string]NumstatEntry{
+		"app.txt": {Additions: 2, Deletions: 1},
+		longPath:  {Additions: 500},
 	}
 	got, err := j.DiffNumstat(base, dir)
 	if err != nil {
 		t.Fatalf("DiffNumstat: %v", err)
 	}
-	if _, ok := got["app.txt"]; !ok {
-		t.Errorf("DiffNumstat missing app.txt; got %v", got)
+	assertNumstatEqual(t, got, want)
+
+	runJJWithUser(t, dir, "commit", "-m", "large edit")
+	writeFile(t, filepath.Join(dir, "app.txt"), "base\n")
+	got, err = j.DiffNumstatBetweenSHAs(base, "@-", dir)
+	if err != nil {
+		t.Fatal(err)
 	}
+	assertNumstatEqual(t, got, want)
 }
 
 func TestJJVCS_DiffNumstatBetweenSHAsRequiresBoth(t *testing.T) {
@@ -459,7 +473,7 @@ while [ $# -gt 0 ]; do
 done
 case "$1" in
   log) echo "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" ;;
-  diff) printf '%s\n' 'app.txt | 1 +' '1 file changed, 1 insertion(+), 0 deletions(-)' ;;
+  diff) printf '%s\n' 'diff --git a/app.txt b/app.txt' '--- a/app.txt' '+++ b/app.txt' '@@ -1,0 +2 @@' '+new' ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
 `
