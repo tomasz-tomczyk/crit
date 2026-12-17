@@ -93,6 +93,14 @@ func TestIsGenerated(t *testing.T) {
 		{"doublestar both sides not the dir", "**/x/** linguist-generated\n", "x", false},
 		{"basename doublestar stays in segment", "foo** linguist-generated\n", "foo/bar", false},
 		{"basename doublestar nested", "foo** linguist-generated\n", "d/foobar", true},
+		// A leading slash anchors the pattern to the repo root, as in git check-attr;
+		// a trailing slash keeps crit's match-anything-under-dir behaviour.
+		{"leading slash glob at root", "/gen/*.go linguist-generated\n", "gen/a.go", true},
+		{"leading slash glob not nested", "/gen/*.go linguist-generated\n", "sub/gen/a.go", false},
+		{"leading slash name at root", "/top.pb.go linguist-generated\n", "top.pb.go", true},
+		{"leading slash name not nested", "/top.pb.go linguist-generated\n", "sub/top.pb.go", false},
+		{"leading slash dir at root", "/dist/ linguist-generated\n", "dist/bundle.js", true},
+		{"leading slash dir not nested", "/dist/ linguist-generated\n", "sub/dist/bundle.js", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -115,34 +123,5 @@ func writeGitattributes(t *testing.T, dir, contents string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, ".gitattributes"), []byte(contents), 0o644); err != nil {
 		t.Fatalf("writing .gitattributes: %v", err)
-	}
-}
-
-// A leading slash anchors a pattern to the repository root, as in
-// `git check-attr`: "/gen/*.go" matches gen/a.go but not sub/gen/a.go.
-func TestIsGenerated_LeadingSlashAnchorsToRoot(t *testing.T) {
-	tests := []struct {
-		attrs    string
-		path     string
-		expected bool
-	}{
-		{"/gen/*.go linguist-generated\n", "gen/a.go", true},
-		{"/gen/*.go linguist-generated\n", "sub/gen/a.go", false},
-		{"/top.pb.go linguist-generated\n", "top.pb.go", true},
-		{"/top.pb.go linguist-generated\n", "sub/top.pb.go", false},
-		{"/dist/ linguist-generated\n", "dist/bundle.js", true},
-	}
-	for _, tt := range tests {
-		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, ".gitattributes"), []byte(tt.attrs), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		rules, err := ParseGeneratedRules(dir)
-		if err != nil {
-			t.Fatalf("ParseGeneratedRules: %v", err)
-		}
-		if got := IsGenerated(tt.path, rules); got != tt.expected {
-			t.Errorf("%q with %q: IsGenerated = %v, want %v", tt.path, tt.attrs, got, tt.expected)
-		}
 	}
 }
