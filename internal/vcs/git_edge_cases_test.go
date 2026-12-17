@@ -66,3 +66,29 @@ func TestGitFileStatus_LiteralBracketPath(t *testing.T) {
 		}
 	}
 }
+
+// Git exits 128 when --literal-pathspecs meets GIT_GLOB_PATHSPECS or
+// GIT_ICASE_PATHSPECS, so crit must drop those from the environment.
+func TestGitLiteralPathspecs_IgnoresGlobalPathspecEnv(t *testing.T) {
+	dir := InitTestRepo(t)
+	CommitAtForTest(t, dir, "a.txt", "before\n", "add a")
+	writeFileForTest(t, dir+"/a.txt", "after\n")
+
+	for _, key := range []string{"GIT_GLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, "1")
+			for _, base := range []string{"", "HEAD"} {
+				if got := (&GitVCS{}).FileStatusInRepo("a.txt", base, dir); got != "modified" {
+					t.Errorf("FileStatusInRepo(a.txt, %q) = %q, want modified", base, got)
+				}
+			}
+			hunks, err := (&GitVCS{}).FileDiffUnified("a.txt", "HEAD", dir, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(hunks) != 1 {
+				t.Fatalf("diff for a.txt = %+v, want one hunk", hunks)
+			}
+		})
+	}
+}
