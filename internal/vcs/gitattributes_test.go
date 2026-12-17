@@ -93,6 +93,14 @@ func TestIsGenerated(t *testing.T) {
 		{"doublestar both sides not the dir", "**/x/** linguist-generated\n", "x", false},
 		{"basename doublestar stays in segment", "foo** linguist-generated\n", "foo/bar", false},
 		{"basename doublestar nested", "foo** linguist-generated\n", "d/foobar", true},
+		// A leading slash anchors the pattern to the repo root, as in git check-attr;
+		// a trailing slash keeps crit's match-anything-under-dir behaviour.
+		{"leading slash glob at root", "/gen/*.go linguist-generated\n", "gen/a.go", true},
+		{"leading slash glob not nested", "/gen/*.go linguist-generated\n", "sub/gen/a.go", false},
+		{"leading slash name at root", "/top.pb.go linguist-generated\n", "top.pb.go", true},
+		{"leading slash name not nested", "/top.pb.go linguist-generated\n", "sub/top.pb.go", false},
+		{"leading slash dir at root", "/dist/ linguist-generated\n", "dist/bundle.js", true},
+		{"leading slash dir not nested", "/dist/ linguist-generated\n", "sub/dist/bundle.js", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

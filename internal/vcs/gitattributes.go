@@ -95,15 +95,21 @@ func parseGeneratedRuleLine(line string) (GeneratedRule, bool) {
 //   - ?         — single non-slash char
 //   - dir/      — match anything under dir
 //   - exact/path — match this exact path
+//   - /path     — anchored to the repository root
 //
 // Unsupported (silently treated literally): character classes [...].
 func compileGitattrPattern(pattern string) (*regexp.Regexp, error) {
 	trailingSlash := strings.HasSuffix(pattern, "/")
 	pat := strings.TrimSuffix(pattern, "/")
 
+	// A leading slash anchors the pattern to the repository root; paths are
+	// matched without one, so drop it and treat the pattern as anchored.
+	anchored := strings.HasPrefix(pat, "/")
+	pat = strings.TrimPrefix(pat, "/")
+
 	// A pattern with no slash (other than a trailing one) matches by basename
 	// at any depth, mirroring gitignore semantics.
-	hasSlash := strings.Contains(pat, "/")
+	hasSlash := anchored || strings.Contains(pat, "/")
 
 	var sb strings.Builder
 	sb.WriteString("^")
