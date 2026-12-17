@@ -37,6 +37,7 @@
   // escapeHTML — delegates to the canonical window.crit.shared.escapeHTML.
   // crit-shared.js loads before this file per index.html script order.
   var escapeHTML = window.crit.shared.escapeHTML;
+  var normalizeVersion = window.crit.shared.normalizeVersion;
 
   function bindingHTML(binding) {
     if (!binding) return '<span class="shortcut-unassigned">Unassigned</span>';
@@ -476,23 +477,25 @@
     var esc = hooks.escape || escapeHTML;
     var html = '';
 
+    var version = normalizeVersion(cfg.version);
+    var latestVersion = normalizeVersion(cfg.latest_version);
     html += '<div class="updates-pane">';
-    if (cfg.latest_version && cfg.version && cfg.latest_version !== cfg.version && !cfg.no_update_check) {
-      var releaseUrl = 'https://github.com/tomasz-tomczyk/crit/releases/tag/v' + esc(cfg.latest_version);
-      var alreadyDismissed = getSetting('updatesDismissed', '') === cfg.latest_version;
+    if (latestVersion && version && latestVersion !== version && !cfg.no_update_check) {
+      var releaseUrl = 'https://github.com/tomasz-tomczyk/crit/releases/tag/v' + esc(latestVersion);
+      var alreadyDismissed = normalizeVersion(getSetting('updatesDismissed', '')) === latestVersion;
       html += '<div class="updates-section-head"><span class="settings-section-label">Crit</span><span class="updates-section-state">Update available</span></div>';
-      html += '<div class="updates-crit-row updates-crit-row--open"><span class="updates-row-icon updates-row-icon--status updates-row-icon--warning" aria-hidden="true">&#11014;</span><span class="updates-row-name">Crit</span><span class="updates-version">v' + esc(cfg.version) + '</span><span class="updates-status updates-status--stale">v' + esc(cfg.latest_version) + '</span></div>';
+      html += '<div class="updates-crit-row updates-crit-row--open"><span class="updates-row-icon updates-row-icon--status updates-row-icon--warning" aria-hidden="true">&#11014;</span><span class="updates-row-name">Crit</span><span class="updates-version">v' + esc(version) + '</span><span class="updates-status updates-status--stale">v' + esc(latestVersion) + '</span></div>';
       html += '<div class="updates-crit-detail" id="updateCardBody">' + critUpdateInstructions(cfg.installation_source) + '</div>';
       html += '<div class="config-card-actions"><a class="updates-release-notes" href="' + releaseUrl + '" target="_blank" rel="noopener">Release notes and downloads</a>';
       if (alreadyDismissed) {
         html += '<span class="config-card-dismissed">Dismissed — will remind you on next version</span>';
       } else {
-        html += '<button type="button" class="config-card-dismiss" id="updateDismissBtn" data-dismiss-version="' + esc(cfg.latest_version) + '">Don\'t remind me until next version</button>';
+        html += '<button type="button" class="config-card-dismiss" id="updateDismissBtn" data-dismiss-version="' + esc(latestVersion) + '">Don\'t remind me until next version</button>';
       }
       html += '</div>';
     } else {
       html += '<div class="updates-section-head"><span class="settings-section-label">Crit</span><span class="updates-section-state">Current</span></div>';
-      html += '<div class="updates-crit-row"><span class="updates-row-icon updates-row-icon--status updates-row-icon--ok" aria-hidden="true">&#10003;</span><span class="updates-row-name">Crit</span><span class="updates-version">v' + esc(cfg.version || 'dev') + '</span><a class="updates-release-notes updates-release-link" href="https://github.com/tomasz-tomczyk/crit/releases" target="_blank" rel="noopener">Release notes</a><span class="updates-status updates-status--ok">Up to date</span></div>';
+      html += '<div class="updates-crit-row"><span class="updates-row-icon updates-row-icon--status updates-row-icon--ok" aria-hidden="true">&#10003;</span><span class="updates-row-name">Crit</span><span class="updates-version">v' + esc(version || 'dev') + '</span><a class="updates-release-notes updates-release-link" href="https://github.com/tomasz-tomczyk/crit/releases" target="_blank" rel="noopener">Release notes</a><span class="updates-status updates-status--ok">Up to date</span></div>';
     }
 
     if (!cfg.no_integration_check) {

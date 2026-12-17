@@ -107,6 +107,13 @@
     html.setAttribute('data-code-overflow', getSetting('codeOverflow', 'scroll') === 'wrap' ? 'wrap' : 'scroll');
   }
 
+  // Strips surrounding whitespace and a leading "v"/"V" so "v0.25.1" and
+  // "0.25.1" compare and display the same.
+  function normalizeVersion(v) {
+    if (v === null || v === undefined) return '';
+    return String(v).trim().replace(/^v/i, '');
+  }
+
   // Generic crit-settings JSON cookie accessors (mirror app.js semantics).
   function readSettings() {
     const raw = getCookie('crit-settings');
@@ -1343,6 +1350,7 @@
   window.crit.shared = {
     pathCompare,
     escapeHTML,
+    normalizeVersion,
     copyText,
     applyAutoTextDirection,
     fetchJSON,

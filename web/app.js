@@ -604,7 +604,7 @@
   // by content hash (so re-prompts when we ship a new template).
   function hasActivePendingUpdates() {
     if (!pendingUpdates.length) return false;
-    const critDismissed = getSetting('updatesDismissed', '');
+    const critDismissed = window.crit.shared.normalizeVersion(getSetting('updatesDismissed', ''));
     const intDismissed = getSetting('dismissedIntegrations', {}) || {};
     for (let i = 0; i < pendingUpdates.length; i++) {
       const u = pendingUpdates[i];
@@ -1383,13 +1383,15 @@
 
     // Update notifications (Crit release + stale integrations)
     pendingUpdates = [];
-    const hasCritUpdate = !configRes.no_update_check && configRes.latest_version && configRes.version && configRes.latest_version !== configRes.version;
+    const critVersion = window.crit.shared.normalizeVersion(configRes.version);
+    const latestCritVersion = window.crit.shared.normalizeVersion(configRes.latest_version);
+    const hasCritUpdate = !configRes.no_update_check && latestCritVersion && critVersion && latestCritVersion !== critVersion;
     if (hasCritUpdate) {
       pendingUpdates.push({
         kind: 'crit-update',
-        version: configRes.latest_version,
-        label: 'Crit ' + configRes.latest_version + ' available',
-        labelUrl: 'https://github.com/tomasz-tomczyk/crit/releases/tag/v' + configRes.latest_version,
+        version: latestCritVersion,
+        label: 'Crit ' + latestCritVersion + ' available',
+        labelUrl: 'https://github.com/tomasz-tomczyk/crit/releases/tag/v' + latestCritVersion,
         hint: 'Open Updates for release-specific update instructions'
       });
     }
@@ -1418,7 +1420,7 @@
       });
     }
 
-    pendingUpdatesVersion = configRes.latest_version || configRes.version || '';
+    pendingUpdatesVersion = latestCritVersion || critVersion || '';
     syncPendingUpdateButtons();
 
     // Header context: branch name in git mode, filename in single-file file mode

@@ -1518,8 +1518,8 @@ func TestCheckForUpdates(t *testing.T) {
 	s.versionMu.RLock()
 	got := s.latestVersion
 	s.versionMu.RUnlock()
-	if got != "v9.9.9" {
-		t.Errorf("latestVersion = %q, want v9.9.9", got)
+	if got != "9.9.9" {
+		t.Errorf("latestVersion = %q, want 9.9.9 (leading v stripped)", got)
 	}
 
 	// Verify config API reflects it
@@ -1530,8 +1530,27 @@ func TestCheckForUpdates(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &cfg); err != nil {
 		t.Fatal(err)
 	}
-	if cfg["latest_version"] != "v9.9.9" {
-		t.Errorf("config latest_version = %v, want v9.9.9", cfg["latest_version"])
+	if cfg["latest_version"] != "9.9.9" {
+		t.Errorf("config latest_version = %v, want 9.9.9", cfg["latest_version"])
+	}
+}
+
+func TestCheckForUpdates_TagWithoutVPrefix(t *testing.T) {
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"tag_name":"9.9.9"}`)
+	}))
+	defer gh.Close()
+
+	s, _ := newTestServer(t)
+	s.currentVersion = "1.0.0"
+	s.githubAPIURL = gh.URL
+	s.CheckForUpdates()
+
+	s.versionMu.RLock()
+	got := s.latestVersion
+	s.versionMu.RUnlock()
+	if got != "9.9.9" {
+		t.Errorf("latestVersion = %q, want 9.9.9", got)
 	}
 }
 

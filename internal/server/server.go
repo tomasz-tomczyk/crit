@@ -496,7 +496,10 @@ func (s *Server) CheckForUpdates() {
 		return
 	}
 	s.versionMu.Lock()
-	s.latestVersion = release.TagName
+	// GitHub release tags are v-prefixed (e.g. "v0.25.1"), while the binary
+	// version does not always have the prefix. Store the bare version so
+	// consumers compare like with like; the frontend normalizes both sides too.
+	s.latestVersion = strings.TrimPrefix(strings.TrimSpace(release.TagName), "v")
 	s.versionMu.Unlock()
 }
 

@@ -234,6 +234,39 @@ test.describe('Settings Panel', () => {
     expect(requests).toBe(2);
   });
 
+  test('update notification ignores a leading v when comparing versions', async ({ page, request }) => {
+    const baseConfig = await request.get('/api/config').then(r => r.json());
+    let updateFields = { version: '0.25.1', latest_version: 'v0.25.1', no_update_check: false };
+    await page.route('**/api/config', async (route) => {
+      await route.fulfill({ json: { ...baseConfig, ...updateFields } });
+    });
+
+    // Same version with/without the v prefix must not report an update.
+    await loadPage(page);
+    await expect(page.locator('#updateBtn')).toBeHidden();
+    await page.click('#settingsToggle');
+    await page.click('.settings-tab[data-tab="updates"]');
+    const updates = page.locator('.settings-pane[data-pane="updates"]');
+    await expect(updates.locator('.updates-section-state')).toHaveText('Current');
+    await expect(updates.locator('.updates-version')).toHaveText('v0.25.1');
+    await expect(updates).not.toContainText('vv');
+    await page.click('#settingsClose');
+
+    // A real update is still reported, normalized in the label and release URL.
+    updateFields = { version: '0.25.1', latest_version: 'v0.26.0', no_update_check: false };
+    await loadPage(page);
+    await expect(page.locator('#updateBtn')).toBeVisible();
+    await page.click('#updateBtn');
+    await expect(updates.locator('.updates-section-state')).toHaveText('Update available');
+    await expect(updates.locator('.updates-version')).toHaveText('v0.25.1');
+    await expect(updates.locator('.updates-status--stale')).toHaveText('v0.26.0');
+    await expect(updates).not.toContainText('vv');
+    await expect(updates.locator('.updates-release-notes')).toHaveAttribute(
+      'href',
+      'https://github.com/tomasz-tomczyk/crit/releases/tag/v0.26.0',
+    );
+  });
+
   // Merged from theme.spec.ts: the theme pill sets data-theme (system removes
   // it), moves its indicator, and persists in the crit-settings cookie.
   test('theme and width pills update <html>, the indicator follows, and the theme persists', async ({ page }) => {

@@ -28,6 +28,15 @@ test('escapeHTML returns empty string for null/undefined', () => {
   assert.equal(shared.escapeHTML(undefined), '');
 });
 
+test('normalizeVersion strips a leading v and whitespace', () => {
+  assert.equal(shared.normalizeVersion('v0.25.1'), '0.25.1');
+  assert.equal(shared.normalizeVersion('V0.25.1'), '0.25.1');
+  assert.equal(shared.normalizeVersion('0.25.1'), '0.25.1');
+  assert.equal(shared.normalizeVersion(' v0.25.1 '), '0.25.1');
+  assert.equal(shared.normalizeVersion(null), '');
+  assert.equal(shared.normalizeVersion(undefined), '');
+});
+
 test('applyProjectPromptTrustUI keeps finish button enabled so trust dialog can open', () => {
   const btn = { disabled: false, title: 'Finish as Approve', dataset: { finishTitle: 'Finish as Approve' }, getAttribute: () => null };
   shared.applyProjectPromptTrustUI({ project_prompts_untrusted: true }, btn);

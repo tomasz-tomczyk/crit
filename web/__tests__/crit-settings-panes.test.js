@@ -291,6 +291,39 @@ test('renderUpdatesPane: uses brand icons for all agents with SVG assets', () =>
   assert.doesNotMatch(pane.innerHTML, /updates-agent-icon--fallback/);
 });
 
+test('renderUpdatesPane: v-prefixed latest_version matching version is not an update', () => {
+  for (const [version, latest] of [['0.25.1', 'v0.25.1'], ['v0.25.1', '0.25.1'], ['v0.25.1', 'v0.25.1']]) {
+    const sp = loadShared();
+    const pane = makePane();
+    sp.renderUpdatesPane(pane, { version, latest_version: latest }, {});
+    assert.doesNotMatch(pane.innerHTML, /Update available/, `${version} vs ${latest}`);
+    assert.match(pane.innerHTML, /Up to date/);
+    assert.match(pane.innerHTML, />v0\.25\.1</);
+    assert.doesNotMatch(pane.innerHTML, /vv0\.25\.1/);
+  }
+});
+
+test('renderUpdatesPane: update check and release link normalize leading v', () => {
+  for (const [version, latest] of [['0.25.1', 'v0.25.2'], ['v0.25.1', '0.25.2']]) {
+    const sp = loadShared();
+    const pane = makePane();
+    sp.renderUpdatesPane(pane, { version, latest_version: latest }, {});
+    assert.match(pane.innerHTML, /Update available/, `${version} vs ${latest}`);
+    assert.match(pane.innerHTML, /releases\/tag\/v0\.25\.2"/);
+    assert.doesNotMatch(pane.innerHTML, /releases\/tag\/vv/);
+    assert.match(pane.innerHTML, />v0\.25\.1</);
+    assert.match(pane.innerHTML, />v0\.25\.2</);
+    assert.match(pane.innerHTML, /data-dismiss-version="0\.25\.2"/);
+  }
+});
+
+test('renderUpdatesPane: dismissed version matches regardless of v prefix', () => {
+  const sp = loadPanes('crit-settings=' + encodeURIComponent(JSON.stringify({ updatesDismissed: 'v1.1.0' }))).panes;
+  const pane = makePane();
+  sp.renderUpdatesPane(pane, { version: '1.0.0', latest_version: '1.1.0' }, {});
+  assert.match(pane.innerHTML, /Dismissed — will remind you on next version/);
+});
+
 test('renderUpdatesPane: current Crit still shows its version and release notes', () => {
   const sp = loadShared();
   const pane = makePane();
