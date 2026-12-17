@@ -375,6 +375,13 @@ func TestMatchPattern(t *testing.T) {
 		// Path with / (match against full path)
 		{"generated/*.pb.go", "generated/service.pb.go", true},
 		{"generated/*.pb.go", "other/service.pb.go", false},
+
+		// "*" and "?" stop at "/" on every platform (filepath.Match lets them
+		// cross it on Windows, which hid whole subtrees from the file list)
+		{"docs/*.md", "docs/guide/intro.md", false},
+		{"docs/*", "docs/guide/intro.md", false},
+		{"src/a?x.go", "src/a/x.go", false},
+		{"src/a?x.go", "src/a-x.go", true},
 	}
 	for _, tt := range tests {
 		got := MatchPattern(tt.pattern, tt.path)

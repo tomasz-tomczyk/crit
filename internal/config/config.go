@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	posixpath "path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -846,7 +847,7 @@ func slUserName() string {
 //   - "*.ext"         → matches files ending in .ext anywhere
 //   - "dir/"          → matches all files under dir/
 //   - "exact.file"    → matches filename anywhere in tree
-//   - "path/*.ext"    → filepath.Match against full path
+//   - "path/*.ext"    → path.Match against full path
 func MatchPattern(pattern, path string) bool {
 	// Patterns are POSIX-style ("dir/", "path/*.ext"). On Windows incoming
 	// paths may carry backslashes (raw output from filepath.WalkDir / Rel);
@@ -859,15 +860,16 @@ func MatchPattern(pattern, path string) bool {
 		return strings.HasPrefix(path, prefix) || strings.Contains(path, "/"+prefix)
 	}
 
-	// If pattern contains /, match against full path
+	// If pattern contains /, match against full path. path.Match, not
+	// filepath.Match: on Windows the latter lets "*" and "?" match "/".
 	if strings.Contains(pattern, "/") {
-		matched, _ := filepath.Match(pattern, path)
+		matched, _ := posixpath.Match(pattern, path)
 		return matched
 	}
 
 	// Match against filename only
-	filename := filepath.Base(path)
-	matched, _ := filepath.Match(pattern, filename)
+	filename := posixpath.Base(path)
+	matched, _ := posixpath.Match(pattern, filename)
 	return matched
 }
 
