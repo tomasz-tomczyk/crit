@@ -35,11 +35,17 @@ type DiffLine = diff.DiffLine
 // to guarantee diff output is the standard unified format regardless of how
 // the user has configured external diff tools (e.g. difftastic). Issue #380
 // surfaced cases where `--no-ext-diff` alone wasn't enough.
+//
+// It also removes the global pathspec variables. Git refuses to run when
+// `--literal-pathspecs` is combined with GIT_GLOB_PATHSPECS or
+// GIT_ICASE_PATHSPECS, and crit always passes exact file paths.
 func stripExternalDiffEnv() []string {
 	env := os.Environ()
 	out := make([]string, 0, len(env))
 	for _, e := range env {
-		if strings.HasPrefix(e, "GIT_EXTERNAL_DIFF=") || strings.HasPrefix(e, "GIT_DIFF_OPTS=") {
+		if strings.HasPrefix(e, "GIT_EXTERNAL_DIFF=") || strings.HasPrefix(e, "GIT_DIFF_OPTS=") ||
+			strings.HasPrefix(e, "GIT_GLOB_PATHSPECS=") || strings.HasPrefix(e, "GIT_ICASE_PATHSPECS=") ||
+			strings.HasPrefix(e, "GIT_NOGLOB_PATHSPECS=") || strings.HasPrefix(e, "GIT_LITERAL_PATHSPECS=") {
 			continue
 		}
 		out = append(out, e)
@@ -1342,15 +1348,17 @@ func parseNameStatus(output string) []FileChange {
 func fileStatusInRepo(path, repoRoot, baseRef string) string {
 	if baseRef == "" {
 		// No base ref — check if the file is tracked at all.
-		cmd := exec.Command("git", "ls-files", "--error-unmatch", "--", path)
+		cmd := exec.Command("git", "--literal-pathspecs", "ls-files", "--error-unmatch", "--", path)
 		cmd.Dir = repoRoot
+		cmd.Env = stripExternalDiffEnv()
 		if err := cmd.Run(); err != nil {
 			return "untracked"
 		}
 		return "modified"
 	}
-	cmd := exec.Command("git", "diff", "--name-status", "-z", baseRef, "--", path)
+	cmd := exec.Command("git", "--literal-pathspecs", "diff", "--name-status", "-z", baseRef, "--", path)
 	cmd.Dir = repoRoot
+	cmd.Env = stripExternalDiffEnv()
 	out, err := cmd.Output()
 	if err != nil {
 		return "untracked"
@@ -1359,8 +1367,9 @@ func fileStatusInRepo(path, repoRoot, baseRef string) string {
 	if line == "" {
 		// File exists but is unchanged relative to baseRef.
 		// Check if it's tracked; if not, it's untracked.
-		chk := exec.Command("git", "ls-files", "--error-unmatch", "--", path)
+		chk := exec.Command("git", "--literal-pathspecs", "ls-files", "--error-unmatch", "--", path)
 		chk.Dir = repoRoot
+		chk.Env = stripExternalDiffEnv()
 		if err := chk.Run(); err != nil {
 			return "untracked"
 		}
@@ -1389,7 +1398,7 @@ func dedup(changes []FileChange) []FileChange {
 // diffBaseArgs returns the leading git diff arguments. When ignoreWhitespace
 // is true, "-w" is inserted right after "--no-ext-diff" (GitHub's ?w=1 parity).
 func diffBaseArgs(ignoreWhitespace bool) []string {
-	args := []string{"-c", "diff.external=", "diff", "--no-color", "--no-ext-diff"}
+	args := []string{"--literal-pathspecs", "-c", "diff.external=", "diff", "--no-color", "--no-ext-diff"}
 	if ignoreWhitespace {
 		args = append(args, "-w")
 	}
