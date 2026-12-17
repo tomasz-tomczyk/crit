@@ -100,13 +100,19 @@ func readLiveCookieFile(path string) (string, error) {
 	}
 	var parts []string
 	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
+		// Keep tabs: a jar line with an empty value ends in a tab.
+		line = strings.Trim(line, " \r")
+		httpOnly := strings.HasPrefix(line, "#HttpOnly_")
 		line = strings.TrimPrefix(line, "#HttpOnly_")
-		if line == "" || strings.HasPrefix(line, "#") {
+		if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		if name, value, ok := parseNetscapeCookieLine(line); ok {
 			parts = append(parts, name+"="+value)
+			continue
+		}
+		if httpOnly {
+			// Not a jar line, so it is a comment after all.
 			continue
 		}
 		parts = append(parts, line)
