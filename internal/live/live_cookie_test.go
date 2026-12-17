@@ -71,6 +71,54 @@ func TestReadLiveCookieFile_Netscape(t *testing.T) {
 	}
 }
 
+// Session cookies are usually HttpOnly, and curl and browser exporters write
+// those lines with a "#HttpOnly_" prefix on the domain; they are cookies, not
+// comments.
+func TestReadLiveCookieFile_NetscapeHttpOnly(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "jar.txt")
+	content := "# Netscape HTTP Cookie File\n" +
+		"#HttpOnly_.example.com\tTRUE\t/\tTRUE\t0\tsession\tabc123\n" +
+		".example.com\tTRUE\t/\tFALSE\t0\ttheme\tdark\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readLiveCookieFile(path)
+	if err != nil {
+		t.Fatalf("readLiveCookieFile: %v", err)
+	}
+	if got != "session=abc123; theme=dark" {
+		t.Fatalf("got %q, want session=abc123; theme=dark", got)
+	}
+}
+
+func TestReadLiveCookieFile_JarEdgeCases(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{"empty value keeps its trailing tab", "#HttpOnly_.example.com\tTRUE\t/\tTRUE\t0\tflag\t\n.example.com\tTRUE\t/\tFALSE\t0\ta\tb\n", "flag=; a=b"},
+		{"CRLF line endings", "# Netscape HTTP Cookie File\r\n#HttpOnly_.example.com\tTRUE\t/\tTRUE\t0\tsid\tabc\r\n", "sid=abc"},
+		{"HttpOnly prefix on a non-jar line is a comment", "#HttpOnly_ note about this jar\n.example.com\tTRUE\t/\tFALSE\t0\ta\tb\n", "a=b"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "jar.txt")
+			if err := os.WriteFile(path, []byte(tt.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got, err := readLiveCookieFile(path)
+			if err != nil {
+				t.Fatalf("readLiveCookieFile: %v", err)
+			}
+			if got != tt.want {
+				t.Fatalf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestResolveLiveCookies_ProjectRelativeCookieFile(t *testing.T) {
 	dir := t.TempDir()
 	cookiePath := filepath.Join(dir, ".crit", "live-cookies.txt")

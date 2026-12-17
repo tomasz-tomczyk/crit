@@ -91,7 +91,8 @@ func joinCookieHeader(parts []string) string {
 // readLiveCookieFile reads cookies from a file. Supports:
 //   - a raw Cookie header value (one line or multiple lines joined)
 //   - Netscape cookie jar lines (tab-separated); name/value columns are used
-//   - comment lines starting with # (ignored)
+//   - comment lines starting with # (ignored), except the "#HttpOnly_"
+//     prefix curl and browser exporters put on HttpOnly cookie lines
 func readLiveCookieFile(path string) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -99,12 +100,19 @@ func readLiveCookieFile(path string) (string, error) {
 	}
 	var parts []string
 	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
+		// Keep tabs: a jar line with an empty value ends in a tab.
+		line = strings.Trim(line, " \r")
+		httpOnly := strings.HasPrefix(line, "#HttpOnly_")
+		line = strings.TrimPrefix(line, "#HttpOnly_")
+		if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		if name, value, ok := parseNetscapeCookieLine(line); ok {
 			parts = append(parts, name+"="+value)
+			continue
+		}
+		if httpOnly {
+			// Not a jar line, so it is a comment after all.
 			continue
 		}
 		parts = append(parts, line)
