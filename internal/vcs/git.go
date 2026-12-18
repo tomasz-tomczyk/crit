@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -1733,6 +1734,83 @@ func gitDiffHeaderPath(rest string) string {
 		return ""
 	}
 	return b[2:]
+}
+
+// GitDir returns the absolute path of the git dir for the repo at dir. In a
+// linked worktree this is .git/worktrees/<name>, not <root>/.git.
+func GitDir(dir string) (string, error) {
+	out, err := runGit(context.Background(), dir, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// largeIndexSize is the index size above which git status gets slow without
+// the untracked cache or fsmonitor. An index entry takes about 80-100 bytes,
+// so 10 MB is roughly 100k tracked files.
+const largeIndexSize = 10 << 20
+
+// SlowStatusHint returns a one-line tip when the repo at dir is large and
+// neither the untracked cache nor fsmonitor is turned on, else "". It reads
+// the index size and git config only; it never runs git status.
+func SlowStatusHint(dir string) string {
+	return slowStatusHint(dir, largeIndexSize, runtime.GOOS)
+}
+
+func slowStatusHint(dir string, minIndexSize int64, goos string) string {
+	gitDir, err := GitDir(dir)
+	if err != nil {
+		return ""
+	}
+	info, err := os.Stat(filepath.Join(gitDir, "index"))
+	if err != nil || info.Size() < minIndexSize {
+		return ""
+	}
+	if statusCacheConfigured(dir) {
+		return ""
+	}
+	cmd := "git config core.untrackedCache true"
+	// The built-in fsmonitor daemon only exists on macOS and Windows.
+	if goos == "darwin" || goos == "windows" {
+		cmd += " && git config core.fsmonitor true"
+	}
+	return "Tip: this repo is large, so git status is slow. To speed it up, run: " + cmd
+}
+
+// statusCacheConfigured reports whether core.untrackedCache, core.fsmonitor
+// or feature.manyFiles (which turns on the untracked cache) is set to
+// anything other than false. core.untrackedCache=keep and an fsmonitor hook
+// path both count as set.
+func statusCacheConfigured(dir string) bool {
+	out, err := runGit(context.Background(), dir, "config", "--get-regexp",
+		`^(core\.untrackedcache|core\.fsmonitor|feature\.manyfiles)$`)
+	if err != nil {
+		// Exit code 1 means none of the keys is set.
+		return false
+	}
+	set := map[string]bool{}
+	for _, line := range SplitNonEmpty(string(out)) {
+		key, value, _ := strings.Cut(line, " ")
+		// Later lines override earlier ones, as in git.
+		set[key] = !isGitFalse(value)
+	}
+	for _, v := range set {
+		if v {
+			return true
+		}
+	}
+	return false
+}
+
+// isGitFalse reports whether a git config value means false. A key with no
+// value ("[core] fsmonitor") means true.
+func isGitFalse(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "false", "no", "off", "0":
+		return true
+	}
+	return false
 }
 
 // WorkingTreeFingerprint returns a string representing the current working tree state.

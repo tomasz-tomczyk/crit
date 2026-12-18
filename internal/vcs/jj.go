@@ -330,6 +330,11 @@ func (j *JJVCS) WorkingTreeFingerprint() string {
 	return out
 }
 
+// MetadataPaths returns nil: jj has no single small file that changes on
+// every working-copy change, so the watcher relies on file stats and the
+// periodic fingerprint.
+func (j *JJVCS) MetadataPaths(_ string) []string { return nil }
+
 func (j *JJVCS) UntrackedFiles(_ string) ([]FileChange, error) {
 	return nil, nil
 }

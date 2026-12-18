@@ -84,6 +84,12 @@ type VCS interface {
 	// WorkingTreeFingerprint returns a string representing the current working tree state.
 	WorkingTreeFingerprint() string
 
+	// MetadataPaths returns VCS files under repoRoot whose size or mtime
+	// changes when the repo state changes (stage, commit, checkout). The
+	// watcher stats them as a cheap change signal, so it never has to run
+	// the VCS. Returns nil when the backend has no such file.
+	MetadataPaths(repoRoot string) []string
+
 	// UntrackedFiles returns untracked files, running from the specified directory.
 	UntrackedFiles(dir string) ([]FileChange, error)
 

@@ -388,66 +388,6 @@ func (s *Session) watchPollInterval() time.Duration {
 	return time.Second
 }
 
-// watchGit polls `git status --porcelain` for working tree changes.
-// Used in git mode (no-args invocation).
-//
-// Git status polling only runs during the "waiting for agent" phase (between
-// POST /api/finish and POST /api/round-complete). mergeExternalCritJSON runs
-// on every tick since it only uses os.Stat.
-func (s *Session) watchGit(stop <-chan struct{}) {
-	ticker := time.NewTicker(s.watchPollInterval())
-	defer ticker.Stop()
-
-	// Read vcs.VCS once under lock — it doesn't change after session init.
-	s.mu.RLock()
-	vc := s.VCS
-	s.mu.RUnlock()
-
-	var lastFP string
-	wasWaiting := false
-
-	for {
-		select {
-		case <-stop:
-			return
-		case <-ticker.C:
-			// Check for external review file changes (e.g. crit comment).
-			s.mergeExternalCritJSON()
-
-			// Only poll vcs.VCS status while waiting for the agent to make edits.
-			if !s.isWaitingForAgent() {
-				wasWaiting = false
-				continue
-			}
-
-			var fp string
-			if vc != nil {
-				fp = vc.WorkingTreeFingerprint()
-			} else {
-				fp = vcs.WorkingTreeFingerprint()
-			}
-			if !wasWaiting {
-				// Just entered waiting state — establish baseline.
-				lastFP = fp
-				wasWaiting = true
-				continue
-			}
-			if fp == lastFP {
-				continue
-			}
-			lastFP = fp
-
-			s.IncrementEdits()
-			s.notify(SSEEvent{
-				Type:    "edit-detected",
-				Content: strconv.Itoa(s.GetPendingEdits()),
-			})
-		case <-s.roundComplete:
-			s.handleRoundCompleteGit()
-		}
-	}
-}
-
 // watchFileMtimes polls individual file mtimes for changes.
 // Used in files mode (explicit file args).
 func (s *Session) watchFileMtimes(stop <-chan struct{}) {

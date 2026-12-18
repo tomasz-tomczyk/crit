@@ -9,6 +9,7 @@ import (
 	"github.com/tomasz-tomczyk/crit/internal/browser"
 	"github.com/tomasz-tomczyk/crit/internal/config"
 	"github.com/tomasz-tomczyk/crit/internal/daemon"
+	"github.com/tomasz-tomczyk/crit/internal/vcs"
 )
 
 var startDaemonForConnect = daemon.StartDaemon
@@ -60,6 +61,20 @@ func HintMissingIntegrations() {
 		return
 	}
 	hintMissingIntegrationsFor(mustGetwd(), home)
+}
+
+// HintSlowGitStatus prints a tip when the repo is large and git's untracked
+// cache and fsmonitor are both off, since git mode runs `git status` to
+// watch for the agent's edits. Printed only when a new daemon starts, so it
+// shows once per review, not every round. Skipped when
+// CRIT_NO_INTEGRATION_CHECK is set, like HintMissingIntegrations.
+func HintSlowGitStatus() {
+	if os.Getenv("CRIT_NO_INTEGRATION_CHECK") != "" {
+		return
+	}
+	if hint := vcs.SlowStatusHint(mustGetwd()); hint != "" {
+		fmt.Fprintln(os.Stderr, hint)
+	}
 }
 
 func hintMissingIntegrationsFor(cwd, home string) {

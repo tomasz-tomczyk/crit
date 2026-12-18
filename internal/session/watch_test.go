@@ -737,8 +737,8 @@ func (c *countingVCS) WorkingTreeFingerprint() string {
 }
 
 // TestWatchGit_SkipsGitStatusWhenNotWaiting verifies that watchGit does not
-// detect edits when waitingForAgent is false, and does detect them once
-// waitingForAgent is set to true.
+// run git or detect edits when waitingForAgent is false, even with a browser
+// connected, and does detect them once waitingForAgent is set to true.
 func TestWatchGit_SkipsGitStatusWhenNotWaiting(t *testing.T) {
 	dir := initTestRepo(t)
 
@@ -772,6 +772,9 @@ func TestWatchGit_SkipsGitStatusWhenNotWaiting(t *testing.T) {
 		subscribers:   make(map[chan SSEEvent]struct{}),
 		roundComplete: make(chan struct{}, 1),
 	}
+
+	// The full fingerprint only runs while a browser is connected.
+	s.BrowserConnect()
 
 	// watchGit starts with waitingForAgent = false (default).
 	stopWatcher := startWatcher(t, s.watchGit)
