@@ -311,7 +311,11 @@ func (w *gitWatcher) handleFingerprint(r fingerprintResult) {
 	}
 	w.fpBase = r.fp
 	w.fpHasBase = true
-	w.fpBaseSeq = r.startSeq
+	// Record the cheap-signal sequence after reconciling this result. A
+	// cheap edit may be observed before the backstop starts; using the
+	// run's start sequence here would make that same edit look new to the
+	// backstop and count it twice on the next result.
+	w.fpBaseSeq = w.cheapSeq
 	w.nextRun = time.Now().Add(w.backstopDelay(r.took))
 	w.scheduleFingerprint()
 }
