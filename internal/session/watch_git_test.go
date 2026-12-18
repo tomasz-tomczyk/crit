@@ -1,6 +1,7 @@
 package session
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -11,8 +12,7 @@ import (
 	"github.com/tomasz-tomczyk/crit/internal/vcs"
 )
 
-// scriptedVCS is a GitVCS (so MetadataPaths is real) whose working-tree
-// fingerprint is replaced by fn.
+// scriptedVCS is a GitVCS whose working-tree fingerprint is replaced by fn.
 type scriptedVCS struct {
 	vcs.GitVCS
 	calls atomic.Int32
@@ -138,46 +138,80 @@ func TestWatchGit_NoBrowserRunsNoGit(t *testing.T) {
 	}
 }
 
-// Staging and branch switches change no session file, only the git index or
-// HEAD, which are found through the real git dir (in a linked worktree that
-// is .git/worktrees/<name>).
-func TestWatchGit_DetectsGitMetadataChanges(t *testing.T) {
-	tests := []struct {
-		name     string
-		worktree bool
-		action   func(t *testing.T, dir string)
-	}{
-		{"git add", false, func(t *testing.T, dir string) { gitT(t, dir, "add", "file.go") }},
-		{"branch switch", false, func(t *testing.T, dir string) { gitT(t, dir, "checkout", "-b", "other-branch") }},
-		{"git add in worktree", true, func(t *testing.T, dir string) { gitT(t, dir, "add", "file.go") }},
-		{"branch switch in worktree", true, func(t *testing.T, dir string) { gitT(t, dir, "checkout", "-b", "other-branch") }},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+// `git add` changes no file the cheap signal stats (only .git/index, which
+// it leaves out), so with a browser connected the backstop must catch it:
+// " M file.go" becomes "M  file.go".
+func TestWatchGit_BackstopCountsGitAdd(t *testing.T) {
+	for _, worktree := range []bool{false, true} {
+		name := "main checkout"
+		if worktree {
+			name = "linked worktree"
+		}
+		t.Run(name, func(t *testing.T) {
 			dir := setupFeatRepo(t)
-			if tt.worktree {
+			if worktree {
 				wt := filepath.Join(t.TempDir(), "wt")
 				gitT(t, dir, "worktree", "add", "-b", "wt-branch", wt)
 				dir = wt
 			}
 			writeFile(t, filepath.Join(dir, "file.go"), "package main\n\n// changed\n")
 
-			// A browser is connected only so the constant fingerprint's
-			// first call tells us the baselines are taken.
-			vc := &scriptedVCS{fn: constantFingerprint}
+			t.Chdir(dir)
+			vc := &countingVCS{VCS: &vcs.GitVCS{}}
 			s := newGitWatchSession(dir, vc, "file.go")
 			s.BrowserConnect()
 			startWatcher(t, s.watchGit)
 			s.setWaitingForAgent(true)
 			waitUntil(t, "baseline", func() bool { return vc.calls.Load() >= 1 })
-			settle()
-			if got := s.GetPendingEdits(); got != 0 {
-				t.Fatalf("edits before the action = %d, want 0", got)
-			}
 
-			tt.action(t, dir)
-			waitUntil(t, "metadata edit", func() bool { return s.GetPendingEdits() > 0 })
+			gitT(t, dir, "add", "file.go")
+			waitUntil(t, "git add counted", func() bool { return s.GetPendingEdits() > 0 })
 		})
+	}
+}
+
+// A read-only `git status` from the agent, an IDE or a prompt rewrites
+// .git/index (more so with core.untrackedCache, which crit's hint
+// suggests). It must not count. One new file still counts once.
+func TestWatchGit_ReadOnlyGitStatusCountsNothing(t *testing.T) {
+	dir := setupFeatRepo(t)
+	gitT(t, dir, "config", "core.untrackedCache", "true")
+	gitT(t, dir, "status") // write the untracked cache once, before the baseline
+	indexPath := filepath.Join(dir, ".git", "index")
+
+	t.Chdir(dir)
+	s := newGitWatchSession(dir, &vcs.GitVCS{}, "file.go")
+	s.BrowserConnect()
+	w := newGitWatcher(s)
+	defer w.close()
+	s.setWaitingForAgent(true)
+	w.tick() // baselines and first backstop run
+	w.handleFingerprint(<-w.results)
+
+	// One agent edit: a new file in a dir the cheap signal does not stat.
+	writeFile(t, filepath.Join(dir, "other", "new.txt"), "x\n")
+	before := statPaths([]string{indexPath})
+	// Wait out git's racy-timestamp window so status rewrites the index.
+	time.Sleep(1100 * time.Millisecond)
+	for range 3 {
+		gitT(t, dir, "status")
+		w.tick()
+	}
+	if statPaths([]string{indexPath})[indexPath] == before[indexPath] {
+		t.Log("git status did not rewrite the index; the test proves less")
+	}
+	if got := s.GetPendingEdits(); got != 0 {
+		t.Fatalf("read-only git status counted %d edits, want 0", got)
+	}
+
+	// The backstop (as when its timer fires) sees the new file once.
+	for range 2 {
+		w.startFingerprint()
+		w.handleFingerprint(<-w.results)
+		w.tick()
+	}
+	if got := s.GetPendingEdits(); got != 1 {
+		t.Errorf("edits = %d, want 1", got)
 	}
 }
 
@@ -337,7 +371,7 @@ func TestBackstopDelay(t *testing.T) {
 func TestGitWatcher_WatchedPaths(t *testing.T) {
 	dir := t.TempDir()
 	s := newGitWatchSession(dir, nil, "a.go", "sub/b.go", "sub/c.go")
-	w := &gitWatcher{s: s, metaPaths: []string{"/meta/index", "/meta/HEAD"}}
+	w := &gitWatcher{s: s}
 	got := strings.Join(w.watchedPaths(), "\n")
 	want := strings.Join([]string{
 		dir,
@@ -345,10 +379,97 @@ func TestGitWatcher_WatchedPaths(t *testing.T) {
 		filepath.Join(dir, "sub", "b.go"),
 		filepath.Join(dir, "sub"),
 		filepath.Join(dir, "sub", "c.go"),
-		"/meta/index",
-		"/meta/HEAD",
 	}, "\n")
 	if got != want {
 		t.Errorf("watchedPaths:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// After round-complete a scheduled or in-flight backstop must not count into
+// the new round, even before the watcher's next tick. Driven by hand so the
+// order is exact: the loop's select can pick the timer or a result before
+// the round-complete signal.
+func TestWatchGit_NoEditCountedAfterRoundComplete(t *testing.T) {
+	tests := []struct {
+		name     string
+		inFlight bool // run started before round-complete, result handled after
+	}{
+		{"run scheduled after round-complete", false},
+		{"result arrives after round-complete", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := setupFeatRepo(t)
+			var fp atomic.Value
+			fp.Store("before")
+			vc := &scriptedVCS{fn: func(int32) string { return fp.Load().(string) }}
+			s := newGitWatchSession(dir, vc, "file.go")
+			s.ReviewFilePath = filepath.Join(t.TempDir(), "review")
+			s.BrowserConnect()
+			w := newGitWatcher(s)
+			defer w.close()
+
+			s.setWaitingForAgent(true)
+			w.tick() // startWaiting + first backstop run
+			w.handleFingerprint(<-w.results)
+
+			// The agent's last edit, seen by both signals.
+			writeFile(t, filepath.Join(dir, "file.go"), "package main\n// last edit\n")
+			fp.Store("after")
+			if tt.inFlight {
+				w.startFingerprint()
+			}
+			s.SignalRoundComplete()
+
+			if !tt.inFlight {
+				// The timer fires before the ticker.
+				w.timerC = nil
+				w.startFingerprint()
+				if w.inFlight {
+					t.Fatal("a backstop run started after round-complete")
+				}
+				return
+			}
+			w.handleFingerprint(<-w.results)
+			if got := s.GetPendingEdits(); got != 0 {
+				t.Errorf("edit counted after waiting ended: pendingEdits = %d, want 0", got)
+			}
+		})
+	}
+}
+
+// Round-complete and the next Finish can land within one tick. The new
+// waiting phase must stat the new round's files: here other/a.txt, which
+// joins the session in round 2 in a dir round 1 did not watch.
+func TestWatchGit_FinishRightAfterRoundCompleteUsesNewFiles(t *testing.T) {
+	dir := setupFeatRepo(t)
+	t.Chdir(dir)
+	// Round 1 has only file.go; round-complete's RefreshFileList finds both
+	// files on feat (vs main).
+	s := newGitWatchSession(dir, &vcs.GitVCS{}, "file.go")
+	s.ReviewFilePath = filepath.Join(t.TempDir(), "review")
+	w := newGitWatcher(s)
+	defer w.close()
+
+	s.setWaitingForAgent(true)
+	w.tick()
+
+	s.SignalRoundComplete()
+	w.roundComplete() // what the loop does on s.roundComplete
+	s.mu.RLock()
+	joined := s.fileByPathLocked("other/a.txt") != nil
+	s.mu.RUnlock()
+	if !joined {
+		t.Fatal("round 2 file list lacks other/a.txt")
+	}
+	s.setWaitingForAgent(true) // reviewer finishes again before the next tick
+	w.tick()
+
+	if err := os.Remove(filepath.Join(dir, "other", "a.txt")); err != nil {
+		t.Fatal(err)
+	}
+	w.tick()
+	if got := s.GetPendingEdits(); got != 1 {
+		t.Errorf("deleting a round-2 session file counted %d edits, want 1", got)
 	}
 }

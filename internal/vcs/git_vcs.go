@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 )
 
@@ -79,17 +78,6 @@ func (g *GitVCS) CommitLog(baseRef, headRef, dir string) ([]CommitInfo, error) {
 }
 
 func (g *GitVCS) WorkingTreeFingerprint() string { return WorkingTreeFingerprint() }
-
-// MetadataPaths returns the index and HEAD of the real git dir. A linked
-// worktree has its own git dir (.git/worktrees/<name>), so the dir is read
-// from git rather than joined onto repoRoot.
-func (g *GitVCS) MetadataPaths(repoRoot string) []string {
-	gitDir, err := GitDir(repoRoot)
-	if err != nil {
-		return nil
-	}
-	return []string{filepath.Join(gitDir, "index"), filepath.Join(gitDir, "HEAD")}
-}
 
 func (g *GitVCS) UntrackedFiles(dir string) ([]FileChange, error) {
 	return untrackedFilesInDir(dir)

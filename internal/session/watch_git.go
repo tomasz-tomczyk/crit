@@ -52,10 +52,11 @@ type fingerprintResult struct {
 //
 // It uses two signals:
 //
-//   - A cheap one on every tick: stat the session files, their parent dirs,
-//     the repo root and the VCS metadata files (git index and HEAD). This runs
-//     no git, so it is fine on any repo size and runs with or without a
-//     browser.
+//   - A cheap one on every tick: stat the session files, their parent dirs
+//     and the repo root. This runs no git, so it is fine on any repo size and
+//     runs with or without a browser. VCS metadata such as .git/index is
+//     left out on purpose: a read-only `git status` (agent, IDE, prompt)
+//     rewrites it, so it would count edits that never happened.
 //   - A backstop: the full WorkingTreeFingerprint (`git status`), which also
 //     sees new files in dirs we do not stat. On a large repo it can take many
 //     seconds of CPU, so it runs in its own goroutine, one at a time, only
@@ -67,7 +68,6 @@ type fingerprintResult struct {
 type gitWatcher struct {
 	s           *Session
 	fingerprint func() string
-	metaPaths   []string
 	interval    time.Duration
 
 	waiting bool
@@ -112,16 +112,25 @@ func (s *Session) watchGit(stop <-chan struct{}) {
 		case r := <-w.results:
 			w.handleFingerprint(r)
 		case <-s.roundComplete:
-			s.handleRoundCompleteGit()
+			w.roundComplete()
 		}
 	}
 }
 
+// roundComplete ends the waiting phase before the new round is built, so a
+// run in flight is dropped and the next Finish, even within one tick, starts
+// from a clean state with a fresh path list.
+func (w *gitWatcher) roundComplete() {
+	if w.waiting {
+		w.endWaiting()
+	}
+	w.s.handleRoundCompleteGit()
+}
+
 func newGitWatcher(s *Session) *gitWatcher {
-	// VCS and RepoRoot do not change after session init.
+	// VCS does not change after session init.
 	s.mu.RLock()
 	vc := s.VCS
-	repoRoot := s.RepoRoot
 	s.mu.RUnlock()
 
 	w := &gitWatcher{
@@ -133,7 +142,6 @@ func newGitWatcher(s *Session) *gitWatcher {
 	}
 	if vc != nil {
 		w.fingerprint = vc.WorkingTreeFingerprint
-		w.metaPaths = vc.MetadataPaths(repoRoot)
 	}
 	return w
 }
@@ -193,9 +201,9 @@ func (w *gitWatcher) endWaiting() {
 }
 
 // watchedPaths lists what the cheap signal stats: each session file (deleted
-// ones too), its parent dir, the repo root and the VCS metadata files. A dir's
-// mtime moves when a file in it is created, deleted or renamed. The list is
-// fixed for the waiting phase: the file list only changes at round-complete.
+// ones too), its parent dir and the repo root. A dir's mtime moves when a
+// file in it is created, deleted or renamed. The list is fixed for the
+// waiting phase: the file list only changes at round-complete, which ends it.
 func (w *gitWatcher) watchedPaths() []string {
 	w.s.mu.RLock()
 	defer w.s.mu.RUnlock()
@@ -212,14 +220,13 @@ func (w *gitWatcher) watchedPaths() []string {
 		add(f.AbsPath)
 		add(filepath.Dir(f.AbsPath))
 	}
-	for _, p := range w.metaPaths {
-		add(p)
-	}
 	return paths
 }
 
 // checkStats counts one edit when any watched path changed since the last
-// tick, however many paths changed.
+// tick, however many paths changed. An mtime-only change (touch, or a
+// formatter that writes the same bytes) counts too; telling those apart
+// would mean reading every file.
 func (w *gitWatcher) checkStats() {
 	now := statPaths(w.paths)
 	changed := false
@@ -261,7 +268,9 @@ func (w *gitWatcher) scheduleFingerprint() {
 // startFingerprint runs one backstop in its own goroutine, so a slow
 // `git status` never blocks the loop (round-complete, review file merges).
 func (w *gitWatcher) startFingerprint() {
-	if w.inFlight || !w.waiting || !w.s.HasBrowserClients() {
+	// isWaitingForAgent is the live state: w.waiting only follows it on the
+	// next tick, and round-complete may already have started.
+	if w.inFlight || !w.waiting || !w.s.isWaitingForAgent() || !w.s.HasBrowserClients() {
 		return
 	}
 	w.inFlight = true
@@ -288,7 +297,7 @@ func (w *gitWatcher) startFingerprint() {
 // miss is better than a double count.
 func (w *gitWatcher) handleFingerprint(r fingerprintResult) {
 	w.inFlight = false
-	if r.gen != w.gen || !w.waiting {
+	if r.gen != w.gen || !w.waiting || !w.s.isWaitingForAgent() {
 		return
 	}
 	// Let the cheap signal see the edit first. Otherwise a fast run that

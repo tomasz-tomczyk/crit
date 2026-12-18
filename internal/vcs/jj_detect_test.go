@@ -114,7 +114,6 @@ func (*fakeJJVCSForFetch) CommitLog(string, string, string) ([]CommitInfo, error
 	return nil, nil
 }
 func (*fakeJJVCSForFetch) WorkingTreeFingerprint() string              { return "" }
-func (*fakeJJVCSForFetch) MetadataPaths(string) []string               { return nil }
 func (*fakeJJVCSForFetch) UntrackedFiles(string) ([]FileChange, error) { return nil, nil }
 func (*fakeJJVCSForFetch) AllTrackedFiles(string) ([]string, error)    { return nil, nil }
 func (*fakeJJVCSForFetch) RemoteBranches(string) ([]string, error)     { return nil, nil }

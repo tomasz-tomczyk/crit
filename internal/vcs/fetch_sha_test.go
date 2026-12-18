@@ -57,7 +57,6 @@ func (f *fakeFetchVCS) CommitLog(string, string, string) ([]CommitInfo, error) {
 	return nil, nil
 }
 func (f *fakeFetchVCS) WorkingTreeFingerprint() string              { return "" }
-func (f *fakeFetchVCS) MetadataPaths(string) []string               { return nil }
 func (f *fakeFetchVCS) UntrackedFiles(string) ([]FileChange, error) { return nil, nil }
 func (f *fakeFetchVCS) AllTrackedFiles(string) ([]string, error)    { return nil, nil }
 func (f *fakeFetchVCS) RemoteBranches(string) ([]string, error)     { return nil, nil }

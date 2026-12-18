@@ -23,6 +23,8 @@ func TestSlowStatusHint(t *testing.T) {
 		config  [][2]string
 		minSize int64
 		goos    string
+		raw     string // appended to .git/config as is
+		sub     string // run from this subdirectory
 		want    string // "" = no hint; else every "|"-separated part must appear
 		notWant string
 	}{
@@ -37,6 +39,12 @@ func TestSlowStatusHint(t *testing.T) {
 		{name: "fsmonitor off", minSize: 1, goos: "darwin", config: [][2]string{{"core.fsmonitor", "off"}}, want: "core.fsmonitor true"},
 		{name: "feature.manyFiles", minSize: 1, goos: "darwin", config: [][2]string{{"feature.manyFiles", "true"}}},
 		{name: "set then unset again", minSize: 1, goos: "darwin", config: [][2]string{{"core.untrackedCache", "true"}, {"core.untrackedCache", "no"}}, want: "core.untrackedCache true"},
+		{name: "manyFiles but untrackedCache false", minSize: 1, goos: "darwin", config: [][2]string{{"feature.manyFiles", "true"}, {"core.untrackedCache", "false"}}, want: "core.untrackedCache true"},
+		{name: "manyFiles but untrackedCache false, fsmonitor on", minSize: 1, goos: "darwin", config: [][2]string{{"feature.manyFiles", "true"}, {"core.untrackedCache", "false"}, {"core.fsmonitor", "true"}}},
+		{name: "manyFiles false, untrackedCache true", minSize: 1, goos: "darwin", config: [][2]string{{"feature.manyFiles", "false"}, {"core.untrackedCache", "true"}}},
+		{name: "empty value means false", minSize: 1, goos: "darwin", config: [][2]string{{"core.untrackedCache", ""}, {"core.fsmonitor", ""}}, want: "core.untrackedCache true"},
+		{name: "bare key means true", minSize: 1, goos: "darwin", raw: "[core]\n\tfsmonitor\n"},
+		{name: "run from a subdirectory", minSize: 1, goos: "linux", sub: "a/b", want: "core.untrackedCache true"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -44,7 +52,17 @@ func TestSlowStatusHint(t *testing.T) {
 			for _, kv := range tt.config {
 				gitT(t, dir, "config", "--add", kv[0], kv[1])
 			}
-			got := slowStatusHint(dir, tt.minSize, tt.goos)
+			if tt.raw != "" {
+				appendFile(t, filepath.Join(dir, ".git", "config"), tt.raw)
+			}
+			from := dir
+			if tt.sub != "" {
+				from = filepath.Join(dir, tt.sub)
+				if err := os.MkdirAll(from, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := slowStatusHint(from, tt.minSize, tt.goos)
 			if tt.want == "" {
 				if got != "" {
 					t.Errorf("got hint %q, want none", got)
@@ -70,44 +88,60 @@ func TestSlowStatusHint_NotARepo(t *testing.T) {
 	}
 }
 
-func TestGitVCS_MetadataPaths(t *testing.T) {
+func TestAbsGitDir(t *testing.T) {
 	ClearGitEnvForTest(t)
 	dir := initTestRepo(t)
+	sub := filepath.Join(dir, "a", "b")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	wt := filepath.Join(t.TempDir(), "wt")
 	gitT(t, dir, "worktree", "add", "-b", "wt-branch", wt)
 
 	tests := []struct {
-		name, root, wantDir string
+		name, from, want string
 	}{
-		{"main checkout", dir, filepath.Join(dir, ".git")},
+		{"repo root", dir, filepath.Join(dir, ".git")},
+		{"subdirectory", sub, filepath.Join(dir, ".git")},
 		{"linked worktree", wt, filepath.Join(dir, ".git", "worktrees", "wt")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := (&GitVCS{}).MetadataPaths(tt.root)
-			if len(got) != 2 {
-				t.Fatalf("MetadataPaths = %v, want index and HEAD", got)
-			}
-			wantDir, err := filepath.EvalSymlinks(tt.wantDir)
+			got, err := absGitDir(tt.from)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for i, name := range []string{"index", "HEAD"} {
-				gotPath, err := filepath.EvalSymlinks(got[i])
-				if err != nil {
-					t.Fatalf("%s: %v", got[i], err)
-				}
-				if want := filepath.Join(wantDir, name); gotPath != want {
-					t.Errorf("path %d = %s, want %s", i, gotPath, want)
-				}
+			if !sameDir(t, got, tt.want) {
+				t.Errorf("absGitDir(%s) = %s, want %s", tt.from, got, tt.want)
 			}
 		})
 	}
+	if _, err := absGitDir(t.TempDir()); err == nil {
+		t.Error("absGitDir outside a repo: want an error")
+	}
 }
 
-func TestGitVCS_MetadataPaths_NotARepo(t *testing.T) {
-	ClearGitEnvForTest(t)
-	if got := (&GitVCS{}).MetadataPaths(t.TempDir()); got != nil {
-		t.Errorf("MetadataPaths outside a repo = %v, want nil", got)
+func sameDir(t *testing.T, a, b string) bool {
+	t.Helper()
+	ra, err := filepath.EvalSymlinks(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rb, err := filepath.EvalSymlinks(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ra == rb
+}
+
+func appendFile(t *testing.T, path, content string) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString(content); err != nil {
+		t.Fatal(err)
 	}
 }

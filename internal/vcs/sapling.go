@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 )
@@ -245,12 +244,6 @@ func (s *SaplingVCS) WorkingTreeFingerprint() string {
 		return ""
 	}
 	return string(out)
-}
-
-// MetadataPaths returns .sl/dirstate, which Sapling rewrites when the
-// working copy parent or the tracked set changes (add, commit, goto).
-func (s *SaplingVCS) MetadataPaths(repoRoot string) []string {
-	return []string{filepath.Join(repoRoot, ".sl", "dirstate")}
 }
 
 // UntrackedFiles returns untracked files in the given directory.
