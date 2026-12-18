@@ -67,7 +67,8 @@ func RunReview(args []string) error {
 		}
 	} else {
 		branch := ""
-		if v := vcs.DetectVCS(sc.VCSOverride); v != nil {
+		v := vcs.DetectVCS(sc.VCSOverride)
+		if v != nil {
 			branch = v.CurrentBranch()
 		}
 		key = daemon.SessionKey(cwd, branch, FocusKeyArgs(sc))
@@ -100,6 +101,9 @@ func RunReview(args []string) error {
 				}
 				if !sc.NoIntegrationCheck {
 					HintMissingIntegrations()
+					if v != nil && v.Name() == "git" && len(sc.Files) == 0 && sc.PlanDir == "" {
+						HintSlowGitStatus()
+					}
 				}
 			}
 			weStartedDaemon = true
