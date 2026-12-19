@@ -1541,6 +1541,7 @@
 
     updateHeaderRound();
     setDocumentTitle(window.crit.formatReviewTitle({
+      title: session.title,
       git: session.mode === 'git',
       repoName: session.repo_name,
       label: session.mode === 'git'

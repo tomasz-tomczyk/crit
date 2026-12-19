@@ -885,3 +885,38 @@ func TestResolveDaemonCLIConfig_NotifyOnRoundReady(t *testing.T) {
 		t.Fatal("NotifyOnRoundReady should be true when set in global config")
 	}
 }
+
+func TestResolveServerConfig_Title(t *testing.T) {
+	defer resetBranchOverride(t)
+	vcs.SetDefaultBranchOverride("")
+	testutil.SetHome(t, t.TempDir())
+	origDir, _ := os.Getwd()
+	os.Chdir(t.TempDir())
+	defer os.Chdir(origDir)
+
+	tests := []struct {
+		name  string
+		args  []string
+		title string
+		files []string
+	}{
+		{"unset", []string{"plan.md"}, "", []string{"plan.md"}},
+		{"before files", []string{"--title", "agent 3", "plan.md"}, "agent 3", []string{"plan.md"}},
+		{"after files", []string{"plan.md", "--title=swarm"}, "swarm", []string{"plan.md"}},
+		{"trimmed", []string{"--title", "  agent 3  "}, "agent 3", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sc, err := ResolveDaemonCLIConfig(tt.args)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if sc.Title != tt.title {
+				t.Errorf("Title = %q, want %q", sc.Title, tt.title)
+			}
+			if len(sc.Files) != len(tt.files) {
+				t.Errorf("Files = %v, want %v", sc.Files, tt.files)
+			}
+		})
+	}
+}
