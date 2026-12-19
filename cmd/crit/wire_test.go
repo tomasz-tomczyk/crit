@@ -107,12 +107,15 @@ func TestWire_ResolveServerConfigPassesSessionID(t *testing.T) {
 	}
 	defer os.Chdir(origDir)
 
-	sc, err := session.ResolveServerConfigFn([]string{"--session", "839f3b4cd5d6", "--no-open"})
+	sc, err := session.ResolveServerConfigFn([]string{"--session", "839f3b4cd5d6", "--no-open", "--title", "agent 3"})
 	if err != nil {
 		t.Fatalf("ResolveServerConfigFn: %v", err)
 	}
 	if sc.SessionID != "839f3b4cd5d6" {
 		t.Errorf("SessionID = %q", sc.SessionID)
+	}
+	if sc.Title != "agent 3" {
+		t.Errorf("Title = %q, want %q", sc.Title, "agent 3")
 	}
 }
 

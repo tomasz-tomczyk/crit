@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -902,7 +903,8 @@ func TestResolveServerConfig_Title(t *testing.T) {
 	}{
 		{"unset", []string{"plan.md"}, "", []string{"plan.md"}},
 		{"before files", []string{"--title", "agent 3", "plan.md"}, "agent 3", []string{"plan.md"}},
-		{"after files", []string{"plan.md", "--title=swarm"}, "swarm", []string{"plan.md"}},
+		{"after files", []string{"plan.md", "--title", "swarm"}, "swarm", []string{"plan.md"}},
+		{"after files with =", []string{"plan.md", "--title=swarm"}, "swarm", []string{"plan.md"}},
 		{"trimmed", []string{"--title", "  agent 3  "}, "agent 3", nil},
 	}
 	for _, tt := range tests {
@@ -914,7 +916,7 @@ func TestResolveServerConfig_Title(t *testing.T) {
 			if sc.Title != tt.title {
 				t.Errorf("Title = %q, want %q", sc.Title, tt.title)
 			}
-			if len(sc.Files) != len(tt.files) {
+			if !slices.Equal(sc.Files, tt.files) {
 				t.Errorf("Files = %v, want %v", sc.Files, tt.files)
 			}
 		})

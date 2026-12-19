@@ -86,6 +86,7 @@ test('formatReviewTitle puts the repo name first', () => {
     [{ title: 'agent 3', git: true, repoName: 'crit', label: 'feat/x' }, 'agent 3 — Crit'],
     [{ title: '  swarm  ', repoName: 'notes', label: 'plan.md' }, 'swarm — Crit'],
     [{ title: '   ', git: true, repoName: 'crit', label: 'feat/x' }, 'crit · feat/x — Crit'],
+    [{ title: 42, label: 'plan.md' }, 'Crit — plan.md'],
   ];
   for (const [opts, want] of cases) {
     assert.equal(formatReviewTitle(opts), want);

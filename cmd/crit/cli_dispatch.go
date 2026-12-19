@@ -113,7 +113,7 @@ Options:
       --mr <iid|url>          Review a GitLab merge request
       --range <base>..<head>  Review a commit range
       --base-branch <branch>  Override the diff base
-      --title <text>          Browser tab title for this review
+      --title <text>          Browser tab title (set when the review starts)
       --no-open               Do not open a browser
   -o, --output <dir>          Crit data root for reviews`},
 	{name: "live", handler: runLive, help: `Usage: crit live [options] <url>
@@ -390,7 +390,7 @@ Options:
   -q, --quiet                 On success, suppress connect/start status, tips, and session summary
       --share-url <url>       Share service URL (e.g. https://crit.md or self-hosted)
       --base-branch <branch>  Base branch to diff against (overrides auto-detection)
-      --title <text>          Browser tab title for this review (default: repo and branch)
+      --title <text>          Browser tab title (default: repo and branch; set when the review starts)
       --scope <mode>          Diff scope for PR/MR review: layer (default) or full-stack
       --session <id>          Reconnect to an existing review session (from stderr or next_command)
       --forge <provider>      Select pull/push provider: auto, github, or gitlab

@@ -193,6 +193,7 @@ func init() {
 			BaseBranch:         sc.BaseBranch,
 			IgnorePatterns:     sc.IgnorePatterns,
 			SessionID:          sc.SessionID,
+			Title:              sc.Title,
 		}, nil
 	}
 	session.PreflightCheckFn = func(sc *session.CLIReviewConfig) string {
