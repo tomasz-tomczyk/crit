@@ -72,7 +72,7 @@ func TestReconnect_ReviewInOtherStateRoot(t *testing.T) {
 	if filepath.Clean(got) != filepath.Clean(revDir) {
 		t.Fatalf("review dir = %q, want %q", got, revDir)
 	}
-	args := daemonArgsForReconnect(key, nil, daemon.SessionEntry{}, got, true)
+	args := daemonArgsForReconnect(key, nil, daemon.SessionEntry{}, got, true, "")
 	i := slices.Index(args, "--output")
 	if i < 0 || i+1 >= len(args) || filepath.Clean(args[i+1]) != filepath.Clean(legacy) {
 		t.Fatalf("args = %q, want --output %s", args, legacy)
@@ -97,7 +97,7 @@ func TestReconnect_StaleReviewPathAfterMove(t *testing.T) {
 	if filepath.Clean(got) != filepath.Clean(moved) {
 		t.Fatalf("review dir = %q, want %q", got, moved)
 	}
-	if args := daemonArgsForReconnect(key, nil, stale, got, true); slices.Contains(args, "--output") {
+	if args := daemonArgsForReconnect(key, nil, stale, got, true, ""); slices.Contains(args, "--output") {
 		t.Fatalf("args = %q, want no --output for the default root", args)
 	}
 }

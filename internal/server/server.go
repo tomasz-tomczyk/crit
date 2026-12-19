@@ -92,6 +92,7 @@ type Server struct {
 	reviewPath          string
 	cliArgs             []string     // positional file args; flags (--pr, --range, etc.) are not preserved
 	prList              *PRListCache // 60s cache for picker "Other PRs"
+	title               string       // --title: browser tab title, sent in /api/session
 
 	// reviewClients counts review-cycle requests waiting for a finish, so
 	// /api/health can report when a client is ready to receive one.
@@ -271,6 +272,12 @@ func (s *Server) SetListenHost(host string) {
 // if the server is bound to loopback — needed for tailscale serve and similar proxies.
 func (s *Server) SetPublicURL(publicURL string) {
 	s.publicURLHost = config.PublicURLHost(publicURL)
+}
+
+// SetTitle sets the browser tab title from --title. Empty keeps the default
+// repo/branch title.
+func (s *Server) SetTitle(title string) {
+	s.title = title
 }
 
 // isLoopbackHost reports whether host (no port) is a loopback address.
@@ -749,8 +756,9 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		Origin         string           `json:"origin,omitempty"`
 		ProxyPort      int              `json:"proxy_port,omitempty"`
 		PromptProblems []prompt.Problem `json:"prompt_problems,omitempty"`
+		Title          string           `json:"title,omitempty"`
 	}
-	resp := liveSessionResponse{SessionInfo: info}
+	resp := liveSessionResponse{SessionInfo: info, Title: s.title}
 	if session != nil {
 		resp.ReviewType = session.ReviewType
 		resp.Origin = session.Origin

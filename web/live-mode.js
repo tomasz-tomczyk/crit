@@ -438,7 +438,7 @@
       titleLabel = state.session.origin || 'live';
     }
     setDocumentTitle(window.crit.formatReviewTitle
-      ? window.crit.formatReviewTitle({ repoName: state.session.repo_name, label: titleLabel })
+      ? window.crit.formatReviewTitle({ title: state.session.title, repoName: state.session.repo_name, label: titleLabel })
       : 'Crit — ' + titleLabel);
 
     // Extract initial route from the origin URL path (e.g.

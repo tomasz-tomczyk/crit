@@ -63,9 +63,12 @@ function createTabReady(deps) {
 // formatReviewTitle builds the tab title. The repository name goes first so
 // tabs from different repos stay apart when the browser truncates them:
 // git mode reads "<repo> · <branch> — Crit"; other modes keep "Crit — <label>"
-// and put the repo name in front when there is one.
+// and put the repo name in front when there is one. A custom title
+// (crit --title) replaces all of that: "<title> — Crit".
 function formatReviewTitle(opts) {
   opts = opts || {};
+  var custom = typeof opts.title === 'string' ? opts.title.trim() : '';
+  if (custom) return custom + ' — Crit';
   var repo = opts.repoName || '';
   if (opts.git) {
     var branch = opts.label || 'review';

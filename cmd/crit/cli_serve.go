@@ -224,6 +224,7 @@ func runServe(args []string) {
 	}
 	srv.SetListenHost(sc.Host)
 	srv.SetPublicURL(sc.PublicURL)
+	srv.SetTitle(sc.Title)
 	exposesProxy := sc.LiveOrigin != "" && config.NeedsUnauthenticatedNetworkAck(sc.Host, sc.PublicURL)
 	if err := checkServeLiveCookies(sc); err != nil {
 		daemonFatal(pipe, "Error: %v", err)

@@ -122,6 +122,42 @@ func (w *notifyingResponseRecorder) waitForWrite(t *testing.T, want string) {
 	}
 }
 
+func TestGetSession_Title(t *testing.T) {
+	tests := []struct {
+		name  string
+		title string
+	}{
+		{"unset", ""},
+		{"set", "agent 3"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, _ := newTestServer(t)
+			s.SetTitle(tt.title)
+			req := httptest.NewRequest("GET", "/api/session", nil)
+			w := httptest.NewRecorder()
+			s.ServeHTTP(w, req)
+			if w.Code != 200 {
+				t.Fatalf("status = %d", w.Code)
+			}
+			var resp map[string]any
+			if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+				t.Fatal(err)
+			}
+			got, present := resp["title"]
+			if tt.title == "" {
+				if present {
+					t.Errorf("title = %v, want omitted", got)
+				}
+				return
+			}
+			if got != tt.title {
+				t.Errorf("title = %v, want %q", got, tt.title)
+			}
+		})
+	}
+}
+
 func TestGetSession(t *testing.T) {
 	s, _ := newTestServer(t)
 	req := httptest.NewRequest("GET", "/api/session", nil)

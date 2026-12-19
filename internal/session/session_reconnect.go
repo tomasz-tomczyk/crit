@@ -110,8 +110,9 @@ func resolveReconnectReviewDir(key string, stale daemon.SessionEntry) (string, e
 }
 
 // daemonArgsForReconnect rebuilds _serve argv including flags not stored in cli_args.
-// noOpen comes from the reconnecting CLI (--no-open or no_open in config).
-func daemonArgsForReconnect(sessionKey string, cliArgs []string, stale daemon.SessionEntry, reviewDir string, noOpen bool) []string {
+// noOpen comes from the reconnecting CLI (--no-open or no_open in config), and
+// so does title (--title); an empty title keeps the default tab title.
+func daemonArgsForReconnect(sessionKey string, cliArgs []string, stale daemon.SessionEntry, reviewDir string, noOpen bool, title string) []string {
 	args := daemonArgsFromCliArgs(sessionKey, cliArgs)
 	args = appendReconnectPathFlags(sessionKey, args, reviewDir)
 	args = daemon.AppendCommonDaemonFlags(args, daemon.CommonDaemonFlags{
@@ -120,6 +121,9 @@ func daemonArgsForReconnect(sessionKey string, cliArgs []string, stale daemon.Se
 		AllowUnauthenticatedNetwork: config.NeedsUnauthenticatedNetworkAck(stale.Host, stale.PublicURL),
 		NoOpen:                      noOpen,
 	})
+	if title != "" {
+		args = append(args, "--title", title)
+	}
 	return args
 }
 
@@ -215,7 +219,7 @@ func reconnectDir(cj CritJSON, stale daemon.SessionEntry) (string, error) {
 }
 
 // reconnectDeadSession restarts a daemon for an existing review folder.
-func reconnectDeadSession(key string, stale daemon.SessionEntry, noOpen, quiet bool) (daemon.SessionEntry, error) {
+func reconnectDeadSession(key string, stale daemon.SessionEntry, noOpen, quiet bool, title string) (daemon.SessionEntry, error) {
 	revDir, err := resolveReconnectReviewDir(key, stale)
 	if err != nil {
 		return daemon.SessionEntry{}, err
@@ -232,7 +236,7 @@ func reconnectDeadSession(key string, stale daemon.SessionEntry, noOpen, quiet b
 	if err := json.Unmarshal(data, &cj); err != nil {
 		return daemon.SessionEntry{}, fmt.Errorf("parsing review for session %s: %w", key, err)
 	}
-	daemonArgs := daemonArgsForReconnect(key, cj.CliArgs, stale, revDir, noOpen)
+	daemonArgs := daemonArgsForReconnect(key, cj.CliArgs, stale, revDir, noOpen, title)
 	dir, err := reconnectDir(cj, stale)
 	if err != nil {
 		return daemon.SessionEntry{}, err

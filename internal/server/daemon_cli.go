@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/tomasz-tomczyk/crit/internal/clicmd"
 	"github.com/tomasz-tomczyk/crit/internal/config"
@@ -54,6 +55,7 @@ type DaemonCLIConfig struct {
 	PreviewFile                 string
 	SessionID                   string // user-facing reconnect ID from --session
 	SessionKeyOverride          string // internal: force session registry key in _serve
+	Title                       string // --title: browser tab title for this review
 }
 
 type daemonFlagSet struct {
@@ -84,6 +86,7 @@ type daemonFlagSet struct {
 	previewFile                 string
 	sessionID                   string
 	sessionKeyOverride          string
+	title                       string
 }
 
 func parseDaemonFlags(args []string) daemonFlagSet {
@@ -131,6 +134,7 @@ func parseDaemonFlags(args []string) daemonFlagSet {
 	previewFile := fs.String("preview-file", "", "")
 	sessionID := fs.String("session", "", "Reconnect to an existing review session by ID")
 	sessionKeyOverride := fs.String("session-key", "", "")
+	title := fs.String("title", "", "Browser tab title for this review (default: repo and branch)")
 	fs.Usage = func() {
 		if PrintHelpFn != nil {
 			PrintHelpFn()
@@ -182,6 +186,7 @@ func parseDaemonFlags(args []string) daemonFlagSet {
 		previewFile:                 *previewFile,
 		sessionID:                   *sessionID,
 		sessionKeyOverride:          *sessionKeyOverride,
+		title:                       strings.TrimSpace(*title),
 	}
 }
 
@@ -355,6 +360,7 @@ func ResolveDaemonCLIConfig(args []string) (*DaemonCLIConfig, error) { //nolint:
 		PreviewFile:                 sf.previewFile,
 		SessionID:                   sf.sessionID,
 		SessionKeyOverride:          sf.sessionKeyOverride,
+		Title:                       sf.title,
 	}, nil
 }
 

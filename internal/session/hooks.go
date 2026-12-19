@@ -16,6 +16,7 @@ type CLIReviewConfig struct {
 	BaseBranch         string
 	IgnorePatterns     []string
 	SessionID          string
+	Title              string
 }
 
 var (
