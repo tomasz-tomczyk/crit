@@ -3140,7 +3140,7 @@
   //   left alone: it moves the caret in text fields.
   // - It only searches text already in an item, and lazy files are blank
   //   placeholders until loaded. While the panel is open they are loaded
-  //   one at a time; Pierre rescans each item as it updates.
+  //   with bounded concurrency; Pierre rescans each item as it updates.
   function pierreFindActive() {
     return !!pierreView && pierreViewActive() && !settingsPanelOpen &&
       !document.querySelector('.diagram-overlay.active') &&
@@ -3155,17 +3155,20 @@
   function pierreFindLoadPending() {
     if (pierreFindLoadRun || !pierreFindOpen()) return;
     // One run per view: a rebuilt list starts its own (disposePierreView
-    // drops this one), and the loop stops when the view it loads into goes.
+    // drops this one). Four workers avoid making a deep match wait behind
+    // every earlier lazy file while keeping file loading bounded.
     const view = pierreView;
-    const tried = new Set();
-    const step = function() {
-      const file = pierreView === view && pierreFindOpen() &&
-        files.find(function(f) { return f.lazy && !f.orphaned && !tried.has(f.path); });
-      if (!file) { if (pierreFindLoadRun && pierreView === view) pierreFindLoadRun = null; return null; }
-      tried.add(file.path);
-      return Promise.resolve(view.ensureLoaded(file.path)).catch(function() { return null; }).then(step);
+    const pending = files.filter(function(f) { return f.lazy && !f.orphaned; });
+    let next = 0;
+    const worker = function() {
+      if (pierreView !== view || !pierreFindOpen()) return Promise.resolve();
+      const file = pending[next++];
+      if (!file) return Promise.resolve();
+      return Promise.resolve(view.ensureLoaded(file.path)).catch(function() { return null; }).then(worker);
     };
-    pierreFindLoadRun = Promise.resolve().then(step);
+    pierreFindLoadRun = Promise.all([worker(), worker(), worker(), worker()]).then(function() {
+      if (pierreFindLoadRun && pierreView === view) pierreFindLoadRun = null;
+    });
   }
 
   function pierreFindOpenedFile(path, collapsed) {
