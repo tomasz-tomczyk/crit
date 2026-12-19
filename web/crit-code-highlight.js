@@ -93,7 +93,12 @@
   }
 
   function linesFromResult(result, code) {
-    var out = (result.code || []).map(nodeHtml);
+    // Pierre gives an empty line a "\n" text node so its diff row has a
+    // height. Callers join lines with "\n", so keep the line empty instead.
+    var out = (result.code || []).map(function(line) {
+      var html = nodeHtml(line);
+      return html === '\n' ? '' : html;
+    });
     // Pierre renders the empty line after a trailing newline; a fence's
     // content always ends with one.
     if (code.endsWith('\n') && out.length > 0) out.pop();

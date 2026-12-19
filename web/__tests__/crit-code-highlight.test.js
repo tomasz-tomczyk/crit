@@ -94,6 +94,15 @@ test('linesFromResult drops the empty line after a trailing newline and escapes 
   assert.deepEqual(ch.linesFromResult({ code }, 'a & b'), ['a &amp; b', ''], 'no trailing newline: keep every line');
 });
 
+test('linesFromResult renders Pierre empty-line placeholders as empty lines', () => {
+  const ch = load();
+  const line = value => ({ type: 'element', tagName: 'div', properties: {}, children: [{ type: 'text', value }] });
+  const code = [line('}'), line('\n'), line('if x {'), line('\n')];
+  const lines = ch.linesFromResult({ code }, '}\n\nif x {\n');
+  assert.deepEqual(lines, ['}', '', 'if x {']);
+  assert.equal(lines.join('\n'), '}\n\nif x {', 'one blank line stays one blank line');
+});
+
 test('an old highlight cannot refill the cache after a theme or worker change', async () => {
   const ch = load();
   let finish;
