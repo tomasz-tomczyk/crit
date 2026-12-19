@@ -14,7 +14,7 @@
 #
 # sha256 path npm-sources path-in-package kind
 a13be6d8a4a810f42894a3112b219d642e403146100afee22d923a0ae9476d64 web/dompurify.min.js dompurify@3.5.1 dist/purify.min.js copy
-391f2aa638e75e6c7859d0a5c5650ef0956722a45998f17e05b83bc655778e1e web/markdown-it.min.js markdown-it@15.0.3 dist/browser/markdown-it.umd.min.js copy
+477bf88cf6f75fe1d90c7e9f64e6494b4bb5f61c8502a13ac85257ec803f2d1c web/markdown-it.min.js markdown-it@15.1.0 dist/browser/markdown-it.umd.min.js copy
 9b5293fd4b93ee841010d1089147c585d2a29a7f9605070d2a0d8d3c32f90820 web/mermaid.min.js mermaid@12.4.1 dist/mermaid.min.js copy
 6853af8619532f3939b156cd16824d2e14f31e71d3df306ad5558eeafacab194 web/rough.min.js roughjs@4.6.6 bundled/rough.js copy
 85535fef664d09befcafe5d45eb2fcaa83d84eb91058c68aa8f5e2a58aefc662 web/diff-match-patch.min.js @sanity/diff-match-patch@3.2.1,esbuild@0.28.2 - generated
