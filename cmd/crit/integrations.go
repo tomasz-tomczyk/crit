@@ -573,6 +573,7 @@ var agentProbes = []agentProbe{
 	{"gemini", []string{"gemini"}, []string{".gemini"}, "google"},
 	{"grok", []string{"grok"}, []string{".grok"}, "grok"},
 	{"ampcode", []string{"amp"}, []string{".config/amp"}, ""},
+	{"antigravity", []string{"agy"}, []string{".gemini/config", ".gemini/antigravity-cli", ".gemini/antigravity"}, ""},
 }
 
 // detectPresentAgents returns the names of AI coding tools that appear to be
@@ -601,7 +602,7 @@ func detectPresentAgents(homeDir string) []string {
 			if fi, err := os.Stat(path); err == nil && fi.IsDir() {
 				if p.versionMatch != "" {
 					entries, err := os.ReadDir(path)
-					if err != nil || len(entries) == 0 {
+					if err != nil || !hasAgentDirEntries(p.agent, entries) {
 						continue
 					}
 				}
@@ -612,6 +613,28 @@ func detectPresentAgents(homeDir string) []string {
 		}
 	}
 	return present
+}
+
+// antigravityGeminiEntries lists subdirectories under ~/.gemini owned by
+// Antigravity rather than Gemini CLI, so an Antigravity-only setup does not
+// trigger a false-positive Gemini CLI detection.
+var antigravityGeminiEntries = map[string]bool{
+	"config":          true,
+	"antigravity":     true,
+	"antigravity-cli": true,
+	"antigravity-ide": true,
+}
+
+func hasAgentDirEntries(agent string, entries []os.DirEntry) bool {
+	if agent != "gemini" {
+		return len(entries) > 0
+	}
+	for _, e := range entries {
+		if !antigravityGeminiEntries[e.Name()] {
+			return true
+		}
+	}
+	return false
 }
 
 // Grok's CLI prints its name, version, optional commit and release channel,

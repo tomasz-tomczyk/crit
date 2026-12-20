@@ -275,6 +275,14 @@ var integrationMap = map[string][]integration{
 		{source: "integrations/ampcode/skills/crit-cli/SKILL.md", dest: ".agents/skills/crit-cli/SKILL.md", globalDest: ".config/agents/skills/crit-cli/SKILL.md", globalDestKind: globalDestRelHome, hint: "The crit-cli skill is available to Amp agents when needed"},
 		{source: "integrations/ampcode/skills/crit-story/SKILL.md", dest: ".agents/skills/crit-story/SKILL.md", globalDest: ".config/agents/skills/crit-story/SKILL.md", globalDestKind: globalDestRelHome, hint: "Ask Amp to use crit-story to author a story and continue the review loop"},
 	},
+	"antigravity": {
+		// Antigravity discovers workspace skills in .agents/skills/ and global
+		// skills in ~/.gemini/config/skills/. Different paths between modes,
+		// so globalDest redirects the global install.
+		{source: "integrations/antigravity/skills/crit/SKILL.md", dest: ".agents/skills/crit/SKILL.md", globalDest: ".gemini/config/skills/crit/SKILL.md", globalDestKind: globalDestRelHome, hint: "Run /crit in Antigravity to start a review loop"},
+		{source: "integrations/antigravity/skills/crit-cli/SKILL.md", dest: ".agents/skills/crit-cli/SKILL.md", globalDest: ".gemini/config/skills/crit-cli/SKILL.md", globalDestKind: globalDestRelHome, hint: "The crit-cli skill is available to Antigravity agents when needed"},
+		{source: "integrations/antigravity/skills/crit-story/SKILL.md", dest: ".agents/skills/crit-story/SKILL.md", globalDest: ".gemini/config/skills/crit-story/SKILL.md", globalDestKind: globalDestRelHome, hint: "Run /crit-story in Antigravity to author a story and continue the review loop"},
+	},
 }
 
 // legacyIntegrationFile describes an obsolete destination that could keep
