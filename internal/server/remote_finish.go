@@ -35,8 +35,13 @@ func (s *Server) watchRemoteFinish(ctx context.Context, sess *Session) {
 		}
 		got, err := share.WaitForRemoteResponse(ctx, opts)
 		if err == nil {
-			s.finishFromRemote(sess, got)
-			return
+			if s.finishFromRemote(sess, got) {
+				return
+			}
+			// Another client finished for it, or it could not finish the
+			// round: skip it and keep waiting for a newer one.
+			known[got.ID] = true
+			continue
 		}
 		if ctx.Err() != nil {
 			return
@@ -75,13 +80,14 @@ func (s *Server) remoteWaitOptions(sess *Session, known map[string]bool) (share.
 }
 
 // finishFromRemote finishes the review for a response submitted on
-// crit-web. It pulls the reviewer's comments and the response first, so the
-// prompt lists them and the response is the one recorded; no local response
-// is added. Two waiting clients can both see the response: the first one
-// finishes, the other skips it.
-func (s *Server) finishFromRemote(sess *Session, got share.StatusResponse) {
+// crit-web and reports whether it published a finish. It pulls the
+// reviewer's comments and the response first, so the prompt lists them and
+// the response is the one recorded; no local response is added. Two waiting
+// clients can both see the response: the first one finishes, the other
+// skips it.
+func (s *Server) finishFromRemote(sess *Session, got share.StatusResponse) bool {
 	if !s.claimRemoteFinish(got.ID) {
-		return
+		return false
 	}
 	if _, _, err := s.pullAndMergeRemoteComments(); err != nil {
 		log.Printf("Warning: pulling the crit-web response: %v", err)
@@ -89,7 +95,11 @@ func (s *Server) finishFromRemote(sess *Session, got share.StatusResponse) {
 	if err := sess.SyncWriteFiles(); err != nil {
 		log.Printf("Warning: writing review file before a remote finish: %v", err)
 	}
-	response, _ := responseByExternalID(sess.Responses(), got.ID)
+	response, ok := responseByExternalID(sess.Responses(), got.ID)
+	if !ok {
+		// The pull failed: describe the response from the status poll.
+		response = responseFromStatus(got)
+	}
 	decision := finishDecision{State: got.State, Summary: response.Body, Responder: got.Responder()}
 
 	newComments := sess.NewCommentCount()
@@ -102,10 +112,27 @@ func (s *Server) finishFromRemote(sess *Session, got share.StatusResponse) {
 	if err != nil {
 		// The reviewer can still finish here, where the page shows the problem.
 		log.Printf("Warning: a response on crit-web could not finish the review: %v", err)
-		return
+		return false
 	}
 	payload := s.prepareFinish(sess, finish, decision, response, stats, unresolved)
-	s.publishFinish(sess, payload, decision.approved(), newComments, unresolved)
+	s.publishFinish(sess, payload, decision.approved(), newComments)
+	return true
+}
+
+// responseFromStatus is the response a remote finish reports when the pull
+// did not bring it into the review file. The status poll has no summary.
+func responseFromStatus(got share.StatusResponse) session.Response {
+	return session.Response{
+		ID:          "web_" + got.ID,
+		ReviewRound: got.Round,
+		State:       got.State,
+		Author:      got.Author,
+		AuthorType:  got.AuthorType,
+		UserID:      got.AuthorUserID,
+		SubmittedAt: got.SubmittedAt,
+		ExternalID:  got.ID,
+		Origin:      session.ResponseOriginWeb,
+	}
 }
 
 // claimRemoteFinish reports whether this call is the first to finish for

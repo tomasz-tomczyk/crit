@@ -2682,7 +2682,7 @@ func (s *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 	finishResp["status"] = "finished"
 	writeJSONComplete(w, finishResp)
 
-	s.publishFinish(sess, payload, approved, newComments, unresolvedComments)
+	s.publishFinish(sess, payload, approved, newComments)
 }
 
 // prepareFinish does the work every finish shares once its prompt is
@@ -2708,7 +2708,7 @@ func (s *Server) prepareFinish(sess *Session, finish prompt.FinishResult, decisi
 
 // publishFinish sends the finish event to the browser and to a waiting
 // review-cycle client, then does the after-finish bookkeeping.
-func (s *Server) publishFinish(sess *Session, payload map[string]any, approved bool, newComments, unresolved int) {
+func (s *Server) publishFinish(sess *Session, payload map[string]any, approved bool, newComments int) {
 	// Encode approved status into SSE event content as JSON so review-cycle
 	// clients can extract it without string matching on the prompt.
 	// Mirror the finish response so review-cycle consumers see the same fields.
@@ -2718,7 +2718,7 @@ func (s *Server) publishFinish(sess *Session, payload map[string]any, approved b
 		Content: string(eventData),
 	})
 
-	s.afterFinish(sess, approved, newComments, unresolved)
+	s.afterFinish(sess, approved, newComments)
 }
 
 // finishPayload is the body shared by the /api/finish response and the
@@ -2745,10 +2745,12 @@ func (s *Server) finishPayload(finish prompt.FinishResult, decision finishDecisi
 
 // afterFinish updates the status line and records session stats once the
 // finish has been sent.
-func (s *Server) afterFinish(sess *Session, approved bool, newComments, unresolvedComments int) {
+func (s *Server) afterFinish(sess *Session, approved bool, newComments int) {
 	if s.status != nil {
 		round := sess.GetReviewRound()
-		s.status.RoundFinished(round, newComments, unresolvedComments > 0)
+		// The agent has a prompt to act on unless the review was approved,
+		// whatever the unresolved count: the response state decides.
+		s.status.RoundFinished(round, newComments, !approved)
 		if !approved {
 			s.status.WaitingForAgent()
 		}

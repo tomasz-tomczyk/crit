@@ -166,8 +166,9 @@ func (rw remoteWait) printFinish(out io.Writer, cj session.CritJSON, got StatusR
 }
 
 // renderRemoteFinish renders the finish prompt with the user's prompt
-// templates, using project prompts only when they are trusted, as the
-// daemon does.
+// templates, using project prompts only when they are trusted. The daemon
+// refuses to finish while project prompts are untrusted; here there is no
+// page to ask on, so it falls back to the global prompts and says so.
 func renderRemoteFinish(ctx prompt.Context) prompt.FinishResult {
 	projectDir, _ := os.Getwd()
 	if root := repoRootIn(projectDir); root != "" {
@@ -179,6 +180,9 @@ func renderRemoteFinish(ctx prompt.Context) prompt.FinishResult {
 	trust, err := prompt.EvaluateTrust(projectDir, project, projectHooks)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: evaluating project prompt trust: %v\n", err)
+	}
+	if trust.Untrusted {
+		fmt.Fprintln(os.Stderr, "Warning: project prompts or hooks are not trusted yet, so the global prompts were used; run crit and choose a trust option to use them")
 	}
 	return prompt.RenderFinish(global, project, projectDir, homeDir, trust.UseProject, ctx)
 }

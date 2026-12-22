@@ -716,7 +716,12 @@ func RunFetch(args []string) error {
 // then pull and print the finish prompt.
 func runFetchWait(critPath string, ff fetchFlags) error {
 	cj, err := review.LoadCritJSON(critPath)
-	if err != nil || cj.ShareURL == "" {
+	// A missing review file loads as an empty one, so it lands on the
+	// no-share-URL message below; any error here is a real read failure.
+	if err != nil {
+		return fmt.Errorf("reading review file: %w", err)
+	}
+	if cj.ShareURL == "" {
 		return clicmd.Usage("Error: no share URL in review file. Run `crit share` first.")
 	}
 	target, err := resolveOperationTarget(config.LoadCurrentConfigOrGlobal(), "", false, cj, true)
