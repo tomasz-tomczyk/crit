@@ -4251,7 +4251,8 @@ html[data-theme="light"] .updates-agent-icon-light { display: block !important; 
 .main-layout {
   display: flex;
   min-height: calc(100vh - var(--header-height, 49px));
-  /* Clip the comments panel when it slides past the right edge (margin-right:-W) */
+  /* Clip the comments panel when it slides past the right edge (margin-right:-W).
+     Both axes: see docs/performance.md. */
   overflow: clip;
 }
 .main-content {
@@ -7675,19 +7676,6 @@ button.file-header-chevron:focus-visible { outline: 2px solid var(--crit-brand);
 .crit-response-state:has(input:checked) .crit-response-state-label { font-weight: 600; }
 .crit-response-state-hint { min-width: 0; font-size: 12px; color: var(--crit-editor-fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .crit-response-state:has(input:checked) .crit-response-kbd { color: var(--crit-fg-primary); border-color: color-mix(in srgb, var(--crit-response-verdict) 45%, transparent); }
-.crit-response-state:has(input:disabled) { cursor: not-allowed; opacity: 0.45; }
-.crit-response-state:has(input:disabled):hover { background: none; }
-.crit-response-creator-note {
-  display: flex; align-items: center; gap: 8px;
-  margin: 4px 0 0; padding: 6px 10px;
-  font-size: 12px; color: var(--crit-editor-fg-muted);
-}
-.crit-response-creator-note svg { flex: none; }
-.crit-response-creator-note.is-flash { color: var(--crit-fg-primary); }
-@media (prefers-reduced-motion: no-preference) {
-  .crit-response-creator-note.is-flash { animation: crit-response-nudge 320ms var(--crit-ease); }
-}
-@keyframes crit-response-nudge { 0%, 100% { transform: none; } 30% { transform: translateX(3px); } 60% { transform: translateX(-2px); } }
 
 /* Summary */
 .crit-response-summary-wrap { padding: 8px 16px 14px; border-top: 1px solid var(--crit-border); }
@@ -7780,10 +7768,6 @@ button.file-header-chevron:focus-visible { outline: 2px solid var(--crit-brand);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .crit-response-item.is-new { animation: crit-response-slide 260ms var(--crit-ease); }
-}
-@keyframes crit-response-slide { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 
 /* --- Author + bot label (all contexts) --- */
 .crit-author {

@@ -230,3 +230,98 @@ test('setFinishButton keeps the busy lock while a finish is sent', () => {
   assert.equal(btn.disabled, false);
   delete byId.finishBtn;
 });
+
+// Wires a fake Finish dialog through init and returns its parts. Runs last:
+// before init, showFinishError and resetDraft are no-ops (tested above).
+function wireDialog() {
+  function node(extra) {
+    const handlers = {};
+    return Object.assign({
+      dataset: {}, attrs: {},
+      addEventListener(type, fn) { (handlers[type] = handlers[type] || []).push(fn); },
+      fire(type, ev) { (handlers[type] || []).forEach(fn => fn(ev)); },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+      removeAttribute(k) { delete this.attrs[k]; },
+      classList: { toggle() {}, contains() { return true; } },
+      focus() {},
+    }, extra);
+  }
+  const radios = ['approved', 'changes_requested', 'comment'].map(value =>
+    node({ name: 'state', value, checked: false, disabled: false }));
+  const summary = node({ value: '' });
+  const error = node({ textContent: 'Add a comment or a summary.', hidden: true, id: 'responseError' });
+  const closeBtn = node({});
+  let submits = 0;
+  const form = node({
+    requestSubmit() { submits++; },
+    querySelector(sel) {
+      if (sel.includes(':checked')) return radios.find(r => r.checked) || null;
+      const m = sel.match(/value="([^"]+)"/);
+      return m ? radios.find(r => r.value === m[1]) || null : null;
+    },
+  });
+  const dialog = node({
+    open: false,
+    showModal() { this.open = true; },
+    close() { this.open = false; this.fire('close', {}); },
+    querySelector(sel) {
+      if (sel === 'form') return form;
+      if (sel === 'textarea') return summary;
+      if (sel === '.crit-response-error') return error;
+      if (sel === '[data-response-close]') return closeBtn;
+      return null;
+    },
+    querySelectorAll() { return []; },
+  });
+  byId.responseDialog = dialog;
+  byId.responseToggle = node({ disabled: false });
+  byId.finishBtn = node({ disabled: false });
+  global.MutationObserver = class { observe() {} };
+  response.init({ getUnresolvedCount: () => 1 });
+  return { dialog, radios, summary, closeBtn, submits: () => submits };
+}
+
+function key(target, k, mods) {
+  const ev = Object.assign({ key: k, target, stopped: false, prevented: false,
+    stopPropagation() { this.stopped = true; }, preventDefault() { this.prevented = true; } }, mods);
+  return ev;
+}
+
+test('dialog keys: page shortcuts never see them; Shift does not pick or submit', () => {
+  const d = wireDialog();
+  d.dialog.showModal();
+  const radio = d.radios[2];
+  radio.checked = true;
+
+  const del = key(d.closeBtn, 'd');
+  d.dialog.fire('keydown', del);
+  assert.equal(del.stopped, true, 'd must not reach the page shortcut listener');
+  assert.equal(del.prevented, false);
+
+  const shiftA = key(d.closeBtn, 'A', { shiftKey: true });
+  d.dialog.fire('keydown', shiftA);
+  assert.equal(shiftA.stopped, true);
+  assert.equal(d.radios[0].checked, false, 'Shift+A picks nothing');
+
+  d.dialog.fire('keydown', key(d.closeBtn, 'a'));
+  assert.equal(d.radios[0].checked, true, 'a picks Approve');
+
+  d.dialog.fire('keydown', key(radio, 'Enter', { shiftKey: true }));
+  d.dialog.fire('keydown', key(radio, 'Enter', { altKey: true }));
+  assert.equal(d.submits(), 0, 'Shift/Alt+Enter on a radio does not submit');
+  d.dialog.fire('keydown', key(radio, 'Enter'));
+  d.dialog.fire('keydown', key(d.summary, 'Enter', { metaKey: true }));
+  assert.equal(d.submits(), 2);
+});
+
+test('resetDraft clears the summary and closes an open dialog', () => {
+  wireDialog();
+  const dialog = byId.responseDialog;
+  const summary = dialog.querySelector('textarea');
+  dialog.showModal();
+  summary.value = 'half written';
+  response.resetDraft();
+  assert.equal(summary.value, '');
+  assert.equal(dialog.open, false);
+});

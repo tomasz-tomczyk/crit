@@ -7676,13 +7676,7 @@
 
     switch (state) {
       case 'reviewing':
-        let unresolvedComments = 0;
-        for (let fi = 0; fi < files.length; fi++) {
-          if (files[fi].comments) unresolvedComments += files[fi].comments.filter(function(c) { return !c.resolved; }).length;
-        }
-        unresolvedComments += reviewComments.filter(function(c) { return !c.resolved; }).length;
-        unresolvedComments += hiddenUnresolved;
-        window.crit.response.setFinishButton(finishBtn, { pending: unresolvedComments });
+        window.crit.response.setFinishButton(finishBtn, { pending: countUnresolvedComments() });
         document.getElementById('waitingEdits').textContent = '';
         waitingOverlay.classList.remove('active');
         window.crit.shared.lockFinishBtnIfStopped(finishBtn);
@@ -7843,6 +7837,7 @@
 
   window.crit.response.init({
     getUnresolvedCount: countUnresolvedComments,
+    // An explicit verdict skips the "no changes this round" confirm on purpose.
     onSubmit: function (response) {
       if (uiState !== 'reviewing') return;
       doFinishReview(response);

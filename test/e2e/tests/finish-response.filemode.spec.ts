@@ -178,6 +178,30 @@ test.describe('Finish review — split control and dialog', () => {
     await expect(finishBtn).toContainText('Waiting for agent');
   });
 
+  test('page shortcuts do not run under the dialog; Shift+letter picks no verdict', async ({ page, request }) => {
+    await request.post('/api/file/comments?path=plan.md', {
+      data: { start_line: 1, end_line: 1, body: 'Keep me' },
+    });
+    await loadPage(page);
+    await page.keyboard.press('j');
+    await expect(page.locator('.line-block.kb-nav.focused')).toHaveCount(1);
+
+    await page.locator('#responseToggle').click();
+    const dialog = page.locator('#responseDialog');
+    await expect(dialog.getByRole('radio', { name: /^Comment/ })).toBeChecked();
+    await dialog.locator('[data-response-close]').focus();
+    await page.keyboard.press('d');
+    await page.keyboard.press('e');
+    await page.keyboard.press('Shift+A');
+    await expect(dialog.getByRole('radio', { name: /^Comment/ })).toBeChecked();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+
+    await expect(page.locator('.comment-form')).toHaveCount(0);
+    const comments = await (await request.get('/api/file/comments?path=plan.md')).json();
+    expect(comments).toHaveLength(1);
+  });
+
   test('Approve with an open comment via the A key and Cmd/Ctrl+Enter', async ({ page, request }) => {
     await addComment(request, await firstFilePath(request), 1, 'Rename this');
     await loadPage(page);

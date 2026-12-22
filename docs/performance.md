@@ -108,6 +108,15 @@ loaded every file keeps in-flight `/api/file` requests ≤ 100 (measured 76)
 with none failing. Paint assertions only bite headed
 (`bash run.sh --project=huge --headed`).
 
+`.main-layout` in `web/style.css` uses `overflow: clip` on both axes to hide
+the comments panel when it slides past the right edge. Keep both axes:
+single-axis `overflow-x: clip` on an element this tall makes Chrome stop
+painting and hit-testing everything below ~4,194,304px (2^22) of the
+document, so the page below the header, sticky sidebar included, goes white
+on 2k+ file reviews. The vertical clip costs nothing: `.main-layout` ends
+where the page does. `clip`, not `hidden`, so no scroll container breaks
+`position: sticky` descendants.
+
 ## Asset + binary budgets
 
 crit embeds all of `web/` in the binary, so a vendor bump inflates page
