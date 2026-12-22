@@ -99,6 +99,8 @@ Config keys use `:` for mode suffixes; filenames use `.` instead.
 
 Hooks run **synchronously** during `POST /api/finish`, **after** the review file has been persisted to disk (so `$CRIT_REVIEW_PATH` is readable). The working directory is the repo root. A hook that times out or exits non-zero is logged as a warning and **never blocks finish** - the agent still gets its prompt.
 
+`crit fetch --wait` and `crit share --wait` print the finish prompt but do not run finish hooks.
+
 ### Environment variables (snake_case, `CRIT_`-prefixed)
 
 All `CRIT_*` env vars are strings (shell env vars can only carry strings). Numeric and boolean values are conveyed as decimal/`"true"`/`"false"` string literals; the stdin JSON carries them as native types.

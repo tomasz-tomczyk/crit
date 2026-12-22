@@ -82,7 +82,7 @@ crit migrate-xdg [--dry-run]       # Move ~/.crit.config.json and ~/.crit/ to th
 crit pull [pr-number]         # Fetch GitHub PR comments into the review file
 crit push [--dry-run] [--event <type>] [-m <msg>] [--commit <sha>] [pr]  # Post review comments as a GitHub PR review
 crit pr [num|url]             # Thin shim — forwards to `crit review --pr <n>`; no arg = PR for current branch
-crit fetch [--wait [--timeout <dur>] [--until <states>]]  # Pull crit-web comments and responses; --wait blocks for a crit-web response and prints the finish prompt
+crit fetch [--wait [--timeout <dur>] [--until <states>]]  # Pull crit-web comments and responses; --wait blocks for a crit-web response and prints the finish prompt (no finish hooks run)
 crit comment <path>:<line[-end]> <body>         # Add a comment (no server needed)
 crit comment --selector <css> [--route <path>] <body>  # Pin a DOM element (live or HTML preview)
 crit comment --reply-to <id> [--resolve] <body> # Reply to a comment
@@ -116,9 +116,9 @@ Config keys: `port`, `host`, `no_open`, `share_url`, `quiet`, `output`, `author`
 - `base_branch` overrides auto-detected default branch (used as diff base in git mode, and by `crit pull`/`crit push`/`crit comment`)
 - `author` falls back to the configured VCS user name if not set
 - `agent_cmd`, `auth_token`, `share_url`, `proxy_auth`, `plan_approve_mode`, `close_on_approve_after_ms`, `stale_review_days`, and `remote_images` are **global config only**; project-level config cannot override (security — prevents malicious repos from hijacking the agent command, redirecting share requests to an attacker-controlled host, weakening Claude Code permissions, or forcing a reviewer's tab to auto-close, or shortening review retention for every project, or making the reviewer's browser fetch agent-chosen URLs)
-- `close_on_approve_after_ms` (default: unset/disabled) — auto-close the review tab N ms after Approve with no unresolved comments; negative values are treated as unset. Not included in `crit config --generate` scaffolding.
+- `close_on_approve_after_ms` (default: unset/disabled) — auto-close the review tab N ms after Approve, with or without open comments; negative values are treated as unset. Not included in `crit config --generate` scaffolding.
 - `proxy_auth` (default: `false`) — when `true`, terminal `crit share` / `crit fetch` / `crit unpublish` are blocked (SSO proxy); the browser UI uses a popup relay instead. Global-only for security. See proxy-auth transport rules.
-- `cleanup_on_approve` (default: `true`) — auto-delete review file when reviewer approves with no unresolved comments
+- `cleanup_on_approve` (default: `true`) — auto-delete review file when reviewer approves, with or without open comments
 - `stale_review_days` (default: `14`) — age in days after which the background sweep started by `crit review` / `crit plan` deletes an untouched review; unset or non-positive values use the default. Not included in `crit config --generate` scaffolding.
 - `notify_on_round_ready` (default: `false`) — opt in to a desktop notification when a review round becomes ready for the human. On macOS, install `terminal-notifier` so the notification's click action opens the review URL; without it, clicking falls back to AppleScript `display notification`, which macOS attributes to Script Editor instead of the browser
 - `remote_images` (default: `[]`) — hosts whose http(s) images and media the review page loads without a click (`"img.shields.io"`, `"*.example.com"` = subdomains only, `"*"` = any). Goes into the page CSP (`img-src`/`media-src`, `internal/server/csp.go`) and into index.html's `crit-remote-images` meta tag for `web/crit-remote-images.js`. Invalid entries are dropped with a stderr warning; a project-level value is ignored with a warning.

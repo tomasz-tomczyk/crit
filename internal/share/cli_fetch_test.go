@@ -124,6 +124,33 @@ func TestRunFetch_InvalidReviewFile(t *testing.T) {
 	}
 }
 
+func TestRunFetchWait_ReviewFileErrors(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string // empty: no review file
+		want    string
+	}{
+		{"no review file", "", "no share URL"},
+		{"no share URL", `{"files":{}}`, "no share URL"},
+		{"corrupt review file", "not json", "reading review file"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			critPath := fetchOutputIdentity(t, dir)
+			if tt.content != "" {
+				if err := os.WriteFile(testutil.MustMkdirAll(review.ReviewPathsFor(critPath).Review), []byte(tt.content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := RunFetch([]string{"--output", dir, "--wait"})
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("RunFetch(--wait) = %v, want an error containing %q", err, tt.want)
+			}
+		})
+	}
+}
+
 func TestRunFetch_ReplyUpdates(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

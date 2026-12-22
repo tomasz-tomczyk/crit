@@ -1,23 +1,31 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/tomasz-tomczyk/crit/internal/session"
+	"github.com/tomasz-tomczyk/crit/internal/share"
 )
 
 // fakeCritWeb serves one review's comments, responses and status. The
-// status lists the responses in round 1.
+// status lists the responses in round 1. failPull makes the comments and
+// responses endpoints fail; noStatus answers the status endpoint with 404,
+// as a crit-web without remote finish does.
 type fakeCritWeb struct {
 	mu        sync.Mutex
 	responses []map[string]any
 	status    []map[string]any
+	failPull  bool
+	noStatus  bool
 }
 
 func (f *fakeCritWeb) addResponse(id, state, author string, owner bool) {
@@ -39,7 +47,12 @@ func (f *fakeCritWeb) serve(t *testing.T) *httptest.Server {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
+		isPull := strings.HasSuffix(r.URL.Path, "/comments") || strings.HasSuffix(r.URL.Path, "/responses")
 		switch {
+		case f.failPull && isPull:
+			http.Error(w, "boom", http.StatusInternalServerError)
+		case f.noStatus && strings.HasSuffix(r.URL.Path, "/status"):
+			http.NotFound(w, r)
 		case strings.HasSuffix(r.URL.Path, "/comments"):
 			_, _ = w.Write([]byte("[]"))
 		case strings.HasSuffix(r.URL.Path, "/responses"):
@@ -69,6 +82,50 @@ func startReviewCycle(t *testing.T, s *Server, sess *Session) <-chan *httptest.R
 	}()
 	waitForSubscriberCount(t, sess, 1)
 	return done
+}
+
+// remoteFinishBody is the part of a review-cycle finish these tests check.
+type remoteFinishBody struct {
+	Approved bool             `json:"approved"`
+	State    string           `json:"state"`
+	Prompt   string           `json:"prompt"`
+	Response session.Response `json:"response"`
+}
+
+// newRemoteFinishServer is a shared review served by web, polled every 10ms.
+func newRemoteFinishServer(t *testing.T, web *fakeCritWeb) (*Server, *Session) {
+	t.Helper()
+	ts := web.serve(t)
+	s, sess := newShareTestServer(t, ts.URL, true)
+	s.remotePollInterval = 10 * time.Millisecond
+	sess.SetSharedTarget(ts.URL+"/r/abc123", ts.URL, "delete-tok")
+	return s, sess
+}
+
+// requireNoFinish fails if the review-cycle client returns within d.
+func requireNoFinish(t *testing.T, done <-chan *httptest.ResponseRecorder, d time.Duration) {
+	t.Helper()
+	select {
+	case w := <-done:
+		t.Fatalf("review-cycle returned early: %s", w.Body.String())
+	case <-time.After(d):
+	}
+}
+
+// awaitFinish waits for the review-cycle client and decodes its finish.
+func awaitFinish(t *testing.T, done <-chan *httptest.ResponseRecorder) remoteFinishBody {
+	t.Helper()
+	var w *httptest.ResponseRecorder
+	select {
+	case w = <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("review-cycle did not return after a crit-web response")
+	}
+	var resp remoteFinishBody
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decoding %s: %v", w.Body.String(), err)
+	}
+	return resp
 }
 
 func TestReviewCycle_RemoteResponseFinishes(t *testing.T) {
@@ -191,4 +248,117 @@ func TestMergeResponsesEndpoint(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestReviewCycle_RemoteFinishWhenPullFails(t *testing.T) {
+	web := &fakeCritWeb{failPull: true}
+	s, sess := newRemoteFinishServer(t, web)
+
+	done := startReviewCycle(t, s, sess)
+	web.addResponse("srv-a", "approved", "Ana", false)
+	resp := awaitFinish(t, done)
+
+	if !resp.Approved || resp.State != "approved" {
+		t.Errorf("approved=%v state=%q, want approved", resp.Approved, resp.State)
+	}
+	r := resp.Response
+	if r.ExternalID != "srv-a" || r.State != "approved" || r.Author != "Ana" || r.Origin != session.ResponseOriginWeb {
+		t.Errorf("response = %+v, want one built from the status poll", r)
+	}
+	if !strings.Contains(resp.Prompt, "Ana responded on crit-web (approved).") {
+		t.Errorf("prompt does not name the responder:\n%s", resp.Prompt)
+	}
+}
+
+func TestReviewCycle_RemoteFinishSkipsClaimedResponse(t *testing.T) {
+	web := &fakeCritWeb{}
+	s, sess := newRemoteFinishServer(t, web)
+	// Another waiting client already finished for srv-a.
+	s.claimRemoteFinish("srv-a")
+	web.addResponse("srv-a", "approved", "Ana", false)
+
+	done := startReviewCycle(t, s, sess)
+	requireNoFinish(t, done, 150*time.Millisecond)
+
+	web.addResponse("srv-b", "changes_requested", "Bo", false)
+	resp := awaitFinish(t, done)
+	if resp.Response.ExternalID != "srv-b" || resp.State != "changes_requested" {
+		t.Errorf("finished with %+v (state %q), want srv-b", resp.Response, resp.State)
+	}
+}
+
+func TestReviewCycle_RemoteFinishKeepsWaitingAfterRenderFailure(t *testing.T) {
+	web := &fakeCritWeb{}
+	s, sess := newRemoteFinishServer(t, web)
+	s.projectDir = sess.RepoRoot
+	// Untrusted project prompts: the daemon refuses to render the finish.
+	cfgPath := filepath.Join(sess.RepoRoot, ".crit.config.json")
+	if err := os.WriteFile(cfgPath, []byte(`{"prompts":{"on_finish_approved":"inline:custom"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	done := startReviewCycle(t, s, sess)
+	web.addResponse("srv-a", "approved", "Ana", false)
+	// Wait until the watcher has claimed srv-a, so the config is still
+	// untrusted when it renders; a fixed sleep fails on a loaded machine.
+	waitForClaim(t, s, "srv-a")
+	requireNoFinish(t, done, 200*time.Millisecond)
+
+	if err := os.Remove(cfgPath); err != nil {
+		t.Fatal(err)
+	}
+	web.addResponse("srv-b", "commented", "Bo", false)
+	resp := awaitFinish(t, done)
+	if resp.Response.ExternalID != "srv-b" {
+		t.Errorf("finished with %+v, want srv-b", resp.Response)
+	}
+}
+
+func TestFinishFromRemote_RenderFailureReportsNoFinish(t *testing.T) {
+	web := &fakeCritWeb{}
+	s, sess := newRemoteFinishServer(t, web)
+	s.projectDir = sess.RepoRoot
+	if err := os.WriteFile(filepath.Join(sess.RepoRoot, ".crit.config.json"), []byte(`{"prompts":{"on_finish_approved":"inline:custom"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	web.addResponse("srv-a", "approved", "Ana", false)
+	if s.finishFromRemote(sess, share.StatusResponse{ID: "srv-a", State: "approved", Author: "Ana", AuthorType: "user"}) {
+		t.Error("finishFromRemote reported a finish it could not render")
+	}
+}
+
+func TestWatchRemoteFinish_StopsOnOlderCritWeb(t *testing.T) {
+	web := &fakeCritWeb{noStatus: true}
+	s, sess := newRemoteFinishServer(t, web)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	returned := make(chan struct{})
+	go func() {
+		s.watchRemoteFinish(ctx, sess)
+		close(returned)
+	}()
+	select {
+	case <-returned:
+	case <-ctx.Done():
+		t.Fatal("watcher kept running against a crit-web without remote finish")
+	}
+	if ctx.Err() != nil {
+		t.Fatal("watcher returned only because its context ended")
+	}
+}
+
+func waitForClaim(t *testing.T, s *Server, id string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		s.remoteFinishMu.Lock()
+		claimed := s.remoteFinishedIDs[id]
+		s.remoteFinishMu.Unlock()
+		if claimed {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("watcher never claimed %s", id)
 }
