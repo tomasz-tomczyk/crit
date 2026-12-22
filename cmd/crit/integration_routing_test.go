@@ -58,6 +58,9 @@ func TestDestFor_GlobalMode(t *testing.T) {
 		{"grok", 1, ".grok/skills/crit-cli/SKILL.md"},
 		{"ampcode", 0, filepath.Join(home, ".config/agents/skills/crit/SKILL.md")},
 		{"ampcode", 1, filepath.Join(home, ".config/agents/skills/crit-cli/SKILL.md")},
+		{"antigravity", 0, filepath.Join(home, ".gemini/config/skills/crit/SKILL.md")},
+		{"antigravity", 1, filepath.Join(home, ".gemini/config/skills/crit-cli/SKILL.md")},
+		{"antigravity", 2, filepath.Join(home, ".gemini/config/skills/crit-story/SKILL.md")},
 		// opencode: command redirects to ~/.config/opencode/commands/; skill redirects to ~/.agents/skills/.
 		{"opencode", 0, filepath.Join(home, ".config/opencode/commands/crit.md")},
 		{"opencode", 1, filepath.Join(home, ".agents/skills/crit-cli/SKILL.md")},
@@ -151,8 +154,9 @@ func TestIntegrationMap_SnapshotGlobalRouting(t *testing.T) {
 			{".gemini/commands/crit-story.toml", globalDestRelHome},
 			{".gemini/policies/crit.toml", globalDestRelHome},
 		},
-		"grok":    {{"", globalDestNone}, {"", globalDestNone}, {"", globalDestNone}},
-		"ampcode": {{".config/agents/skills/crit/SKILL.md", globalDestRelHome}, {".config/agents/skills/crit-cli/SKILL.md", globalDestRelHome}, {".config/agents/skills/crit-story/SKILL.md", globalDestRelHome}},
+		"grok":        {{"", globalDestNone}, {"", globalDestNone}, {"", globalDestNone}},
+		"ampcode":     {{".config/agents/skills/crit/SKILL.md", globalDestRelHome}, {".config/agents/skills/crit-cli/SKILL.md", globalDestRelHome}, {".config/agents/skills/crit-story/SKILL.md", globalDestRelHome}},
+		"antigravity": {{".gemini/config/skills/crit/SKILL.md", globalDestRelHome}, {".gemini/config/skills/crit-cli/SKILL.md", globalDestRelHome}, {".gemini/config/skills/crit-story/SKILL.md", globalDestRelHome}},
 		"codex-plugin": {
 			{".codex/plugins/crit/.codex-plugin/plugin.json", globalDestRelHome},
 			{".codex/plugins/crit/skills/crit/SKILL.md", globalDestRelHome},

@@ -30,6 +30,7 @@ func TestInteractiveSkillsRequireExplicitCritWording(t *testing.T) {
 		"integrations/hermes/skills/crit/SKILL.md",
 		"integrations/omo/skills/crit/SKILL.md",
 		"integrations/omp/skills/crit/SKILL.md",
+		"integrations/antigravity/skills/crit/SKILL.md",
 	}
 	for _, path := range paths {
 		t.Run(path, func(t *testing.T) {
@@ -82,6 +83,7 @@ func TestCritCLIStaysModelDiscoverableWithoutStartingInteractiveCrit(t *testing.
 		"integrations/windsurf/skills/crit-cli/SKILL.md",
 		"integrations/omo/skills/crit-cli/SKILL.md",
 		"integrations/omp/skills/crit-cli/SKILL.md",
+		"integrations/antigravity/skills/crit-cli/SKILL.md",
 	}
 	for _, path := range paths {
 		t.Run(path, func(t *testing.T) {
@@ -157,6 +159,7 @@ func TestCritStorySkillsAreWordingGated(t *testing.T) {
 		"integrations/gemini/skills/crit-story/SKILL.md",
 		"integrations/omo/skills/crit-story/SKILL.md",
 		"integrations/omp/skills/crit-story/SKILL.md",
+		"integrations/antigravity/skills/crit-story/SKILL.md",
 	}
 	for _, path := range paths {
 		t.Run(path, func(t *testing.T) {
@@ -194,6 +197,7 @@ func TestIntegrationAuthorsMatchAgent(t *testing.T) {
 	want := map[string]string{
 		"aider":          "Aider",
 		"ampcode":        "Amp",
+		"antigravity":    "Antigravity",
 		"claude-code":    "Claude Code",
 		"cline":          "Cline",
 		"codex":          "Codex",

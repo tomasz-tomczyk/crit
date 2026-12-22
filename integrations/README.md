@@ -40,6 +40,7 @@ Safe to re-run. Existing files are skipped (use `--force` to overwrite).
 | Gemini CLI | `crit install gemini` | `crit-cli` + `crit-story` skills + `/crit` + `/crit-story` commands + policy | same under `~/.gemini/` |
 | Grok | `crit install grok` | `.grok/skills/crit{,-cli,-story}/SKILL.md` | `~/.grok/skills/crit{,-cli,-story}/SKILL.md` |
 | Amp | `crit install ampcode` | `.agents/skills/crit{,-cli,-story}/SKILL.md` | `~/.config/agents/skills/crit{,-cli,-story}/SKILL.md` |
+| Antigravity | `crit install antigravity` | `.agents/skills/crit{,-cli,-story}/SKILL.md` | `~/.gemini/config/skills/crit{,-cli,-story}/SKILL.md` |
 
 ## Plugin marketplace (Claude Code)
 
@@ -179,6 +180,23 @@ feedback after Finish Review; `wait` blocks when no independent work remains.
 When async jobs are disabled, the skills use foreground `bash` with the same
 disabled deadline. Replies use `--author 'omp'` and leave resolution to the
 reviewer unless the user explicitly asks otherwise.
+
+## Antigravity
+
+```bash
+crit install antigravity            # project-local skills (.agents/skills/)
+cd ~ && crit install antigravity    # global skills (~/.gemini/config/skills/)
+```
+
+Invoke `/crit` to start a review loop or `/crit-story` to author a story and
+continue the review loop. The `crit-cli` skill is model-discoverable for
+headless comments and CLI operations; interactive reviews require an explicit
+request to use Crit.
+
+The skills instruct Antigravity to run `crit` via `run_command` with
+`BypassSandbox: true` (Crit binds a localhost port, opens a browser, and
+writes state outside the workspace) and wait for the background command
+completion notification when Finish Review is clicked, without polling.
 
 ## Invocation policy
 
