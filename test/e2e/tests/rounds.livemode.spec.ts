@@ -78,4 +78,12 @@ test.describe('rounds — round-start re-resolution (Scenarios 15–16)', () => 
     expect(pin!.drifted_on_round ?? 0).toBe(0);
   });
 
+  test('the comments panel lists finished responses on load', async ({ page, request }) => {
+    const finish = await request.post('/api/finish', { data: { state: 'approved', body: 'Live history check' } });
+    await expect(finish).toBeOK();
+    await waitForAgentReady(page);
+    const history = page.locator('#responseHistory');
+    await expect(history).not.toHaveAttribute('hidden', /.*/);
+    await expect(history.locator('.crit-response-item').first().locator('.crit-response-body')).toHaveText('Live history check');
+  });
 });

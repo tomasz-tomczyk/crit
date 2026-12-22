@@ -368,33 +368,27 @@
     summary.addEventListener('input', clearError);
 
     dialog.addEventListener('keydown', function (e) {
+      // The page's own shortcuts (d deletes a comment) must not run under
+      // the modal. Escape still closes it: that is the dialog's default action.
+      e.stopPropagation();
       var target = e.target;
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
         form.requestSubmit();
         return;
       }
-      if (e.key === 'Enter' && target && target.name === 'state') {
+      if (e.key === 'Enter' && target && target.name === 'state' && !e.shiftKey && !e.altKey) {
         e.preventDefault();
         form.requestSubmit();
         return;
       }
-      if (e.metaKey || e.ctrlKey || e.altKey || target === summary) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || target === summary) return;
       var key = String(e.key || '').toLowerCase();
       for (var i = 0; i < STATES.length; i++) {
         if (STATES[i].key !== key) continue;
         var radio = radioFor(STATES[i].value);
         if (!radio) return;
         e.preventDefault();
-        if (radio.disabled) {
-          var note = dialog.querySelector('.crit-response-creator-note');
-          if (note) {
-            note.classList.remove('is-flash');
-            void note.offsetWidth;
-            note.classList.add('is-flash');
-          }
-          return;
-        }
         radio.checked = true;
         radio.focus();
         picked = true;
@@ -423,6 +417,9 @@
       summary.value = '';
       picked = false;
       clearError();
+      // A finish from elsewhere (crit-web) ends this draft: an open dialog
+      // would submit an empty summary into a finished round.
+      if (dialog.open) dialog.close();
     };
   }
 

@@ -1043,6 +1043,13 @@
     }
   }
 
+  // The Responses list sits in the shared comments panel; live reviews are
+  // never shared, so only this page's finishes add to it.
+  function refreshResponseHistory() {
+    if (!window.crit.response) return;
+    window.crit.response.loadHistory(document.getElementById('responseHistory'));
+  }
+
   // response is the Finish dialog's {state, body}; the one-click button
   // omits it and the server infers the state.
   async function doFinishReview(response) {
@@ -1052,8 +1059,8 @@
       dedup: finishInFlight,
       response: response,
       checkConsent: function () { return state.promptChecks.confirmTrust(); },
-      onApproved: function () { setUIState('waiting'); },
-      onWaiting: function () { setUIState('waiting'); },
+      onApproved: function () { setUIState('waiting'); refreshResponseHistory(); },
+      onWaiting: function () { setUIState('waiting'); refreshResponseHistory(); },
       onError: function (err) {
         console.error('[live-mode] finish review failed:', err);
         if (!err || !err.shownInDialog) showToast('Failed to finish review');
@@ -1114,11 +1121,13 @@
           (state.comments || []).forEach(function (c) { if (c && !c.resolved) n++; });
           return n;
         },
+        // An explicit verdict skips the "no changes this round" confirm on purpose.
         onSubmit: function (response) {
           if (state.uiState !== 'reviewing') return;
           doFinishReview(response);
         },
       });
+      refreshResponseHistory();
     }
 
     var back = document.getElementById('backToEditing');
