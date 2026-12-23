@@ -101,6 +101,9 @@ func TestIsGenerated(t *testing.T) {
 		{"leading slash name not nested", "/top.pb.go linguist-generated\n", "sub/top.pb.go", false},
 		{"leading slash dir at root", "/dist/ linguist-generated\n", "dist/bundle.js", true},
 		{"leading slash dir not nested", "/dist/ linguist-generated\n", "sub/dist/bundle.js", false},
+		{"non-ASCII directory", "généré/** linguist-generated\n", "généré/a.go", true},
+		{"non-ASCII basename glob", "*_自動生成.go linguist-generated\n", "api/types_自動生成.go", true},
+		{"non-ASCII no match", "généré/** linguist-generated\n", "genere/a.go", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
