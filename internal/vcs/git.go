@@ -455,13 +455,17 @@ func SplitCommitRange(commit string) (base, head string, ok bool) {
 }
 
 // ChangedFilesForCommit returns the files changed in a single commit.
+// Like FileDiffForCommit, it compares a merge commit with its first parent and
+// a root commit with the empty tree. diff-tree given only the merge or root
+// commit prints nothing.
 // The dir parameter sets the working directory for the git command.
 func ChangedFilesForCommit(sha, dir string) ([]FileChange, error) {
-	cmd := exec.Command("git", "diff-tree", "--no-commit-id", "-r", "--name-status", "-z", sha)
-	if dir != "" {
-		cmd.Dir = dir
+	args := []string{"diff-tree", "-r", "--name-status", "-z"}
+	out, err := runGit(context.Background(), dir, append(args, sha+"^", sha)...)
+	if err != nil {
+		// sha^ failed (root commit)
+		out, err = runGit(context.Background(), dir, append(args, "--no-commit-id", "--root", sha)...)
 	}
-	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("git diff-tree failed: %w", err)
 	}
