@@ -352,22 +352,20 @@ body {
   .update-btn { padding: 5px; }
 }
 
+/* Controls that don't fit move to a second row, never off screen (#1245). */
 .header-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-}
-/* Above the mobile breakpoint the left side (repo and branch names) gives
-   up width first, so the viewed count doesn't wrap. On mobile the chip is
-   hidden and the right side must still shrink to fit the screen. */
-@media (min-width: 769px) {
-  .header-right { flex-shrink: 0; }
+  justify-content: flex-end;
+  gap: 8px 10px;
 }
 
 .viewed-count {
   font-size: 12px;
   color: var(--crit-editor-fg-muted);
   font-weight: 500;
+  white-space: nowrap;
 }
 .viewed-count.all-viewed {
   color: var(--crit-green);
