@@ -4676,38 +4676,51 @@
     for (let i = hunks.length - 1; i > 0; i--) {
       const prevHunk = hunks[i - 1];
       const nextHunk = hunks[i];
-      const prevNewEnd = prevHunk.NewStart + prevHunk.NewCount;
-      const prevOldEnd = prevHunk.OldStart + prevHunk.OldCount;
-      const gap = nextHunk.NewStart - prevNewEnd;
-      if (gap <= 0) continue;
+      const prev = hunkLineRange(prevHunk);
+      const next = hunkLineRange(nextHunk);
+      const gap = next.newStart - prev.newEnd;
+      if (gap <= 0 || gap !== next.oldStart - prev.oldEnd) continue;
 
       // Check if any comment targets a line in this gap
       const hasComment = lineComments.some(function(c) {
         if (c.side === 'old') {
           // Old-side comment: check old line number range
-          const gapOldStart = prevOldEnd;
-          const gapOldEnd = nextHunk.OldStart - 1;
-          return c.end_line >= gapOldStart && c.end_line <= gapOldEnd;
+          return c.end_line >= prev.oldEnd && c.end_line < next.oldStart;
         }
         // New-side comment: check new line number range
-        return c.end_line >= prevNewEnd && c.end_line < nextHunk.NewStart;
+        return c.end_line >= prev.newEnd && c.end_line < next.newStart;
       });
       if (!hasComment) continue;
 
       // Merge: same logic as the spacer click handler
-      const contextLines = buildContextLines(file, prevNewEnd, prevOldEnd, gap);
+      const contextLines = buildContextLines(file, prev.newEnd, prev.oldEnd, gap);
       const merged = {
-        OldStart: prevHunk.OldStart,
-        NewStart: prevHunk.NewStart,
-        Header: prevHunk.Header,
+        OldStart: prev.oldStart,
+        NewStart: prev.newStart,
         Lines: prevHunk.Lines.concat(contextLines, nextHunk.Lines),
         _StoryRawHunks: storyRawHunksWithTrailingContext(prevHunk, contextLines)
           .concat(storyRawHunks(nextHunk))
       };
-      merged.OldCount = (nextHunk.OldStart + nextHunk.OldCount) - merged.OldStart;
-      merged.NewCount = (nextHunk.NewStart + nextHunk.NewCount) - merged.NewStart;
+      merged.OldCount = next.oldEnd - merged.OldStart;
+      merged.NewCount = next.newEnd - merged.NewStart;
+      merged.Header = buildHunkHeader(merged.OldStart, merged.OldCount, merged.NewStart, merged.NewCount, prevHunk.Header);
       hunks.splice(i - 1, 2, merged);
     }
+  }
+
+  // First line and end (exclusive) of a hunk on each side. A side with a count
+  // of 0 (pure insertion or deletion, common with diff.context=0) starts on
+  // the line before the change, so its range is empty and begins one line
+  // later.
+  function hunkLineRange(hunk) {
+    const oldStart = hunk.OldStart + (hunk.OldCount === 0 ? 1 : 0);
+    const newStart = hunk.NewStart + (hunk.NewCount === 0 ? 1 : 0);
+    return {
+      oldStart: oldStart,
+      oldEnd: oldStart + hunk.OldCount,
+      newStart: newStart,
+      newEnd: newStart + hunk.NewCount,
+    };
   }
 
   // Helper: build context lines from file content for a range of line numbers
@@ -4766,13 +4779,18 @@
     const hunks = file.diffHunks;
     let i = 0;
     while (i < hunks.length - 1) {
-      const prevNewEnd = hunks[i].NewStart + hunks[i].NewCount;
-      const prevOldEnd = hunks[i].OldStart + hunks[i].OldCount;
-      const gap = hunks[i + 1].NewStart - prevNewEnd;
-      if (gap > 0 && gap <= 8) {
+      const previous = hunks[i];
+      const next = hunks[i + 1];
+      const prevRange = hunkLineRange(previous);
+      const nextRange = hunkLineRange(next);
+      const prevNewEnd = prevRange.newEnd;
+      const prevOldEnd = prevRange.oldEnd;
+      const newGap = nextRange.newStart - prevNewEnd;
+      const oldGap = nextRange.oldStart - prevOldEnd;
+      if (newGap > 0 && newGap <= 8 && newGap === oldGap) {
         // Build context lines to bridge the gap
         const contextLines = [];
-        for (let j = 0; j < gap; j++) {
+        for (let j = 0; j < newGap; j++) {
           const newLineNum = prevNewEnd + j;
           const oldLineNum = prevOldEnd + j;
           const text = newLineNum <= contentLines.length ? contentLines[newLineNum - 1] : '';
@@ -4780,18 +4798,18 @@
         }
         // Merge: prev hunk + context lines + next hunk → single hunk
         const merged = {
-          OldStart: hunks[i].OldStart,
-          NewStart: hunks[i].NewStart,
-          Lines: hunks[i].Lines.concat(contextLines, hunks[i + 1].Lines),
+          OldStart: prevRange.oldStart,
+          NewStart: prevRange.newStart,
+          Lines: previous.Lines.concat(contextLines, next.Lines),
           // Story refs identify raw hunks by OldStart. Keep that identity when
           // nearby hunks become one visual hunk so comment navigation can
           // still select the chapter that owns the matched raw line.
-          _StoryRawHunks: storyRawHunksWithTrailingContext(hunks[i], contextLines)
-            .concat(storyRawHunks(hunks[i + 1]))
+          _StoryRawHunks: storyRawHunksWithTrailingContext(previous, contextLines)
+            .concat(storyRawHunks(next))
         };
-        merged.OldCount = (hunks[i + 1].OldStart + hunks[i + 1].OldCount) - merged.OldStart;
-        merged.NewCount = (hunks[i + 1].NewStart + hunks[i + 1].NewCount) - merged.NewStart;
-        merged.Header = buildHunkHeader(merged.OldStart, merged.OldCount, merged.NewStart, merged.NewCount, hunks[i].Header);
+        merged.OldCount = nextRange.oldEnd - merged.OldStart;
+        merged.NewCount = nextRange.newEnd - merged.NewStart;
+        merged.Header = buildHunkHeader(merged.OldStart, merged.OldCount, merged.NewStart, merged.NewCount, previous.Header);
         // Replace both with merged — don't increment i to check merged against next
         hunks.splice(i, 2, merged);
       } else {
@@ -11499,6 +11517,10 @@
   function hunkContainsOldStart(hunk, oldStart) {
     if (!hunk) return false;
     if (hunk.OldStart === oldStart) return true;
+    // Story refs name raw git hunks. A merged hunk can start a line after
+    // its first raw hunk (a pure insertion's OldStart is the line before it),
+    // so match the raw hunks the merge kept as well.
+    if (storyRawHunks(hunk).some(function (raw) { return raw.OldStart === oldStart; })) return true;
     if (hunk.OldCount <= 0) return false;
     return oldStart >= hunk.OldStart && oldStart < hunk.OldStart + hunk.OldCount;
   }
