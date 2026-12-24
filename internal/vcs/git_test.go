@@ -1527,6 +1527,64 @@ func TestChangedFilesForCommit(t *testing.T) {
 	}
 }
 
+// Every commit CommitLog lists can be picked in the UI, merges included, so
+// the file list has to match what FileDiffForCommit shows for it.
+func TestChangedFilesForCommit_MergeAndRoot(t *testing.T) {
+	dir := testutil.InitTestRepo(t)
+	root := testutil.Git(t, dir, "rev-parse", "HEAD")
+
+	testutil.Git(t, dir, "checkout", "-b", "feature/merge")
+	testutil.WriteFile(t, filepath.Join(dir, "feature.txt"), "feature\n")
+	testutil.Git(t, dir, "add", "feature.txt")
+	testutil.Git(t, dir, "commit", "-m", "feature work")
+
+	testutil.Git(t, dir, "checkout", "main")
+	testutil.WriteFile(t, filepath.Join(dir, "main.txt"), "main\n")
+	testutil.WriteFile(t, filepath.Join(dir, "README.md"), "# Changed on main\n")
+	testutil.Git(t, dir, "add", ".")
+	testutil.Git(t, dir, "commit", "-m", "main moves on")
+
+	testutil.Git(t, dir, "checkout", "feature/merge")
+	testutil.Git(t, dir, "merge", "--no-edit", "main")
+	merge := testutil.Git(t, dir, "rev-parse", "HEAD")
+
+	tests := []struct {
+		name string
+		sha  string
+		want []FileChange
+	}{
+		{"merge", merge, []FileChange{
+			{Path: "README.md", Status: "modified"},
+			{Path: "main.txt", Status: "added"},
+		}},
+		{"root", root, []FileChange{{Path: "README.md", Status: "added"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ChangedFilesForCommit(tt.sha, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got %+v, want %+v", got, tt.want)
+			}
+			for _, fc := range got {
+				hunks, err := FileDiffForCommit(fc.Path, tt.sha, dir, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(hunks) == 0 {
+					t.Errorf("FileDiffForCommit(%q) returned no hunks", fc.Path)
+				}
+			}
+		})
+	}
+
+	if _, err := ChangedFilesForCommit("deadbeefdeadbeef", dir); err == nil {
+		t.Error("expected an error for an unknown commit")
+	}
+}
+
 func TestFileDiffForCommit(t *testing.T) {
 	dir := testutil.InitTestRepo(t)
 
