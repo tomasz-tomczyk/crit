@@ -1559,9 +1559,10 @@ var hunkHeaderRe = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? 
 // ParseUnifiedDiff parses a unified diff string into hunks.
 func ParseUnifiedDiff(diff string) []DiffHunk {
 	var hunks []DiffHunk
-	// TrimRight removes the trailing newline so strings.Split doesn't produce
-	// a spurious empty element that could be confused with a blank context line.
-	lines := strings.Split(strings.TrimRight(diff, "\n"), "\n")
+	// TrimSuffix drops only the final line terminator so strings.Split doesn't
+	// produce a trailing empty element, while preserving bare blank context lines
+	// at the end of the last hunk (e.g. when diff.suppressBlankEmpty is set).
+	lines := strings.Split(strings.TrimSuffix(diff, "\n"), "\n")
 
 	var current *DiffHunk
 	oldLine, newLine := 0, 0
@@ -1621,7 +1622,7 @@ func ParseUnifiedDiff(diff string) []DiffHunk {
 			})
 			oldLine++
 			newLine++
-		case line == "" && oldLine < current.OldStart+current.OldCount:
+		case line == "" && oldLine < current.OldStart+current.OldCount && newLine < current.NewStart+current.NewCount:
 			// Bare empty line within expected hunk bounds — treat as blank context line.
 			// Git outputs these when diff.suppressBlankEmpty is set, stripping the
 			// leading space from blank context lines. We check bounds to avoid treating
