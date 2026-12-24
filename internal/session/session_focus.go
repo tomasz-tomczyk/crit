@@ -1072,6 +1072,18 @@ func availableScopes(baseRef string, v vcs.VCS) []string {
 
 const virtualWorkingTreeCommitSHA = "__crit_virtual_working_tree__"
 
+// ValidCommitParam reports whether commit is a value the commit picker can
+// send: empty, the working-tree placeholder, one hex SHA, or a SHA..SHA range.
+// The value reaches git as an argument, so anything else (such as
+// "--output=<path>") must be refused before it gets there.
+func ValidCommitParam(commit string) bool {
+	if commit == "" || commit == virtualWorkingTreeCommitSHA || vcs.IsCommitish(commit) {
+		return true
+	}
+	_, _, ok := vcs.SplitCommitRange(commit)
+	return ok
+}
+
 // hasWorkingTreeChanges reports whether there are uncommitted local changes.
 // Uses the repo-root-aware in-dir helper so tests and multi-repo daemon usage
 // do not accidentally inspect the process CWD.

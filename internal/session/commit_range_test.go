@@ -48,15 +48,40 @@ func TestIsCommitish(t *testing.T) {
 	}{
 		{"abc1", true},
 		{"0123456789abcdefABCDEF0123456789abcdef01", true},
+		{"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", true}, // 64 chars, SHA-256
 		{"abc", false},   // too short (<4)
 		{"", false},      // empty
 		{"--foo", false}, // option injection
 		{"main", false},  // non-hex
-		{"abc123def456abc123def456abc123def456abc12", false}, // 41 chars, too long
+		{"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0", false}, // 65 chars, too long
 	}
 	for _, tt := range tests {
 		if got := isCommitish(tt.in); got != tt.want {
 			t.Errorf("isCommitish(%q) = %v, want %v", tt.in, got, tt.want)
+		}
+	}
+}
+
+func TestValidCommitParam(t *testing.T) {
+	tests := []struct {
+		in   string
+		want bool
+	}{
+		{"", true},
+		{virtualWorkingTreeCommitSHA, true},
+		{"abc123", true},
+		{"0123456789abcdef0123456789abcdef01234567", true},
+		{"abc123..def456", true},
+		{"--output=/tmp/x", false},
+		{"-p", false},
+		{"HEAD", false},
+		{"main", false},
+		{"abc123..--output=/tmp/x", false},
+		{"abc123^", false},
+	}
+	for _, tt := range tests {
+		if got := ValidCommitParam(tt.in); got != tt.want {
+			t.Errorf("ValidCommitParam(%q) = %v, want %v", tt.in, got, tt.want)
 		}
 	}
 }

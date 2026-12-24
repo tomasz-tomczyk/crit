@@ -429,13 +429,14 @@ func CommitLog(baseRef, headRef, dir string) ([]CommitInfo, error) {
 	return commits, nil
 }
 
-// commitishRe matches a safe git ref token: a hex string 4–40 chars long.
-// Restricting to hex rejects option-injection (a token starting with "-")
-// since base+".."+head is passed to git as a single argument.
-var commitishRe = regexp.MustCompile(`^[0-9a-fA-F]{4,40}$`)
+// commitishRe matches a safe git ref token: a hex string 4–64 chars long
+// (64 is a full SHA-256 object name). Restricting to hex rejects option
+// injection (a token starting with "-"), since a commit query param is passed
+// to git as an argument.
+var commitishRe = regexp.MustCompile(`^[0-9a-fA-F]{4,64}$`)
 
-// isCommitish reports whether s is a safe ref token (hex SHA, 4–40 chars).
-func isCommitish(s string) bool {
+// IsCommitish reports whether s is a safe ref token (hex SHA, 4–64 chars).
+func IsCommitish(s string) bool {
 	return commitishRe.MatchString(s)
 }
 
@@ -448,7 +449,7 @@ func SplitCommitRange(commit string) (base, head string, ok bool) {
 		return "", "", false
 	}
 	base, head = commit[:i], commit[i+2:]
-	if !isCommitish(base) || !isCommitish(head) {
+	if !IsCommitish(base) || !IsCommitish(head) {
 		return "", "", false
 	}
 	return base, head, true

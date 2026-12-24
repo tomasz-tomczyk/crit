@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -4822,6 +4823,51 @@ func TestHandleSession_WithCommit(t *testing.T) {
 	}
 	if len(files) == 0 {
 		t.Error("expected files when scoped to specific commit")
+	}
+}
+
+// The commit param reaches git as an argument. These are GET requests, which
+// the Sec-Fetch-Site check does not cover, so a page on another site could
+// send "--output=<path>" and make git write that file.
+func TestCommitParam_RejectsGitOptions(t *testing.T) {
+	dir := testutil.InitTestRepo(t)
+	testutil.Git(t, dir, "checkout", "-b", "feature")
+	testutil.WriteFile(t, filepath.Join(dir, "new.go"), "package main\n")
+	testutil.Git(t, dir, "add", "new.go")
+	testutil.Git(t, dir, "commit", "-m", "add new file")
+
+	session := &Session{
+		Mode:        "git",
+		RepoRoot:    dir,
+		Branch:      "feature",
+		BaseRef:     "main",
+		VCS:         &GitVCS{},
+		ReviewRound: 1,
+		Files:       []*FileEntry{{Path: "new.go", Status: "added", FileType: "code"}},
+	}
+	session.InitTestChannels()
+	srv, err := NewServer(session, frontendFS, "", false, "", "", "", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	target := filepath.Join(t.TempDir(), "written")
+	for _, commit := range []string{"--output=" + target, "-p", "HEAD"} {
+		for _, endpoint := range []string{"/api/session?", "/api/file/diff?path=new.go&"} {
+			u := endpoint + "commit=" + url.QueryEscape(commit)
+			req := httptest.NewRequest("GET", u, nil)
+			req.Header.Set("Sec-Fetch-Site", "cross-site")
+			w := httptest.NewRecorder()
+			srv.ServeHTTP(w, req)
+			if w.Code != http.StatusBadRequest {
+				t.Errorf("GET %s: status = %d, want 400", u, w.Code)
+			}
+		}
+	}
+	for _, p := range []string{target, target + "^"} {
+		if _, err := os.Stat(p); err == nil {
+			t.Errorf("git wrote %s", p)
+		}
 	}
 }
 
