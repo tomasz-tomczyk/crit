@@ -91,9 +91,8 @@ func EnsureSHAFetchedSapling(vcsInst VCS, sha, repoRoot, forkURL string) error {
 func tryGitFetch(repoRoot, remote, sha string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "fetch", remote, sha)
-	cmd.Dir = repoRoot
-	return cmd.Run()
+	_, err := runGit(ctx, repoRoot, "fetch", "--", remote, sha)
+	return err
 }
 
 func trySLPull(repoRoot, sha string) error {

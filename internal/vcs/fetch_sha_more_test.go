@@ -1,10 +1,13 @@
 package vcs
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestHasGitDirAt(t *testing.T) {
@@ -77,6 +80,37 @@ func TestEnsureSHAFetched_Git_ForkURLStillMissing(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "fork") {
 		t.Errorf("error should mention fork URL, got: %v", err)
+	}
+}
+
+func TestTryGitFetch_DoesNotPromptOn401(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Basic realm="test"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+
+	dir := InitTestRepo(t)
+	start := time.Now()
+	err := tryGitFetchForTest(dir, srv.URL+"/fork.git", "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef")
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("expected error from 401 remote")
+	}
+	if elapsed > 10*time.Second {
+		t.Fatalf("tryGitFetch took %v (likely blocked waiting for tty credentials): %v", elapsed, err)
+	}
+}
+
+func TestTryGitFetch_RejectsOptionLikeRemote(t *testing.T) {
+	dir := InitTestRepo(t)
+	marker := filepath.Join(t.TempDir(), "pwned")
+	err := tryGitFetchForTest(dir, "--upload-pack=touch "+marker, "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef")
+	if err == nil {
+		t.Fatal("expected error for option-like remote")
+	}
+	if _, statErr := os.Stat(marker); statErr == nil {
+		t.Fatal("option-like remote was interpreted as a git flag")
 	}
 }
 
