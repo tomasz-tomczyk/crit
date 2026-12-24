@@ -1255,9 +1255,8 @@ func TestFileDiff_SuppressBlankEmpty(t *testing.T) {
 // TestParseUnifiedDiff_BlankContextAtEndOfHunk verifies that a bare blank
 // context line at the very end of a hunk is correctly consumed.
 func TestParseUnifiedDiff_BlankContextAtEndOfHunk(t *testing.T) {
-	// Hunk: line1 (ctx), old (del), new (add), blank-at-end (ctx).
-	// A second hunk follows so the blank line isn't the last thing in the
-	// diff string (TrimRight would eat it otherwise).
+	// Hunk: line1 (ctx), old (del), new (add), blank-at-end (ctx),
+	// followed by a second hunk.
 	diff := "--- a/f.txt\n+++ b/f.txt\n@@ -1,3 +1,3 @@\n line1\n-old\n+new\n\n@@ -10,2 +10,2 @@\n-x\n+y\n"
 
 	hunks := ParseUnifiedDiff(diff)
@@ -1279,6 +1278,105 @@ func TestParseUnifiedDiff_BlankContextAtEndOfHunk(t *testing.T) {
 	}
 	if last.OldNum != 3 || last.NewNum != 3 {
 		t.Errorf("last line numbers: old=%d new=%d, want 3,3", last.OldNum, last.NewNum)
+	}
+}
+
+// TestParseUnifiedDiff_BlankContextAtEndOfDiff verifies that one or more bare
+// blank context lines at the very end of the entire diff string (as produced by
+// git when diff.suppressBlankEmpty is enabled) are preserved instead of stripped.
+func TestParseUnifiedDiff_BlankContextAtEndOfDiff(t *testing.T) {
+	t.Run("single trailing blank context line", func(t *testing.T) {
+		diff := "--- a/f.txt\n+++ b/f.txt\n@@ -1,3 +1,3 @@\n-old\n+new\n line2\n\n"
+		hunks := ParseUnifiedDiff(diff)
+		if len(hunks) != 1 {
+			t.Fatalf("expected 1 hunk, got %d", len(hunks))
+		}
+		h := hunks[0]
+		if len(h.Lines) != 4 {
+			t.Fatalf("expected 4 lines, got %d", len(h.Lines))
+		}
+		last := h.Lines[3]
+		if last.Type != "context" || last.Content != "" || last.OldNum != 3 || last.NewNum != 3 {
+			t.Errorf("last line = %+v, want context \"\" at old=3,new=3", last)
+		}
+	})
+
+	t.Run("multiple trailing blank context lines", func(t *testing.T) {
+		diff := "--- a/f.txt\n+++ b/f.txt\n@@ -1,4 +1,4 @@\n-old\n+new\n line2\n\n\n"
+		hunks := ParseUnifiedDiff(diff)
+		if len(hunks) != 1 {
+			t.Fatalf("expected 1 hunk, got %d", len(hunks))
+		}
+		h := hunks[0]
+		if len(h.Lines) != 5 {
+			t.Fatalf("expected 5 lines, got %d", len(h.Lines))
+		}
+		for idx, wantLine := range map[int]int{3: 3, 4: 4} {
+			l := h.Lines[idx]
+			if l.Type != "context" || l.Content != "" || l.OldNum != wantLine || l.NewNum != wantLine {
+				t.Errorf("line %d = %+v, want context \"\" at old=%d,new=%d", idx, l, wantLine, wantLine)
+			}
+		}
+	})
+
+	t.Run("extra trailing blank line after full hunk is not consumed", func(t *testing.T) {
+		diff := "--- a/f.txt\n+++ b/f.txt\n@@ -1,2 +1,2 @@\n-old\n+new\n line2\n\n"
+		hunks := ParseUnifiedDiff(diff)
+		if len(hunks) != 1 {
+			t.Fatalf("expected 1 hunk, got %d", len(hunks))
+		}
+		if len(hunks[0].Lines) != 3 {
+			t.Fatalf("expected 3 lines, got %d: %+v", len(hunks[0].Lines), hunks[0].Lines)
+		}
+	})
+}
+
+// TestFileDiff_SuppressBlankEmptyTrailingContext verifies end-to-end with real
+// git output that a bare blank context line at the very end of the final hunk
+// preserves the hunk's declared old/new line counts.
+func TestFileDiff_SuppressBlankEmptyTrailingContext(t *testing.T) {
+	dir := testutil.InitTestRepo(t)
+	testutil.Git(t, dir, "config", "diff.suppressBlankEmpty", "true")
+
+	// The 3rd context line after the edit is a blank line at the end of the file,
+	// so the diff output ends with "\n\n" under diff.suppressBlankEmpty=true.
+	original := "line1\nold\nline3\nline4\n\n"
+	modified := "line1\nnew\nline3\nline4\n\n"
+
+	testutil.WriteFile(t, filepath.Join(dir, "trailing.txt"), original)
+	testutil.Git(t, dir, "add", "trailing.txt")
+	testutil.Git(t, dir, "commit", "-m", "add trailing.txt")
+
+	testutil.WriteFile(t, filepath.Join(dir, "trailing.txt"), modified)
+
+	hunks, err := fileDiffUnified("trailing.txt", "HEAD", dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hunks) != 1 {
+		t.Fatalf("expected 1 hunk, got %d", len(hunks))
+	}
+
+	h := hunks[0]
+	oldParsed, newParsed := 0, 0
+	for _, l := range h.Lines {
+		switch l.Type {
+		case "context":
+			oldParsed++
+			newParsed++
+		case "del":
+			oldParsed++
+		case "add":
+			newParsed++
+		}
+	}
+	if oldParsed != h.OldCount || newParsed != h.NewCount {
+		t.Fatalf("parsed counts (old=%d, new=%d) != declared (old=%d, new=%d); lines=%+v",
+			oldParsed, newParsed, h.OldCount, h.NewCount, h.Lines)
+	}
+	last := h.Lines[len(h.Lines)-1]
+	if last.Type != "context" || last.Content != "" {
+		t.Errorf("last line = %+v, want trailing blank context line", last)
 	}
 }
 
