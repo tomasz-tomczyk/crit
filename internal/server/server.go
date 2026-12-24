@@ -725,6 +725,19 @@ func parseRoundParam(w http.ResponseWriter, r *http.Request) (round int, ok bool
 	return n, true, true
 }
 
+// parseCommitParam reads ?commit= and writes a 400 when it is not a value the
+// commit picker sends. The value reaches git as an argument, and these are GET
+// requests that another site can trigger, so an option such as
+// "--output=<path>" must never get through.
+func parseCommitParam(w http.ResponseWriter, r *http.Request) (string, bool) {
+	commit := r.URL.Query().Get("commit")
+	if !session.ValidCommitParam(commit) {
+		http.Error(w, "invalid commit", http.StatusBadRequest)
+		return "", false
+	}
+	return commit, true
+}
+
 // handleSession returns session metadata: mode, branch, file list with stats.
 //
 // GET /api/session[?scope=X&commit=Y&round=N]
@@ -742,8 +755,11 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 	if !valid {
 		return
 	}
+	commit, ok := parseCommitParam(w, r)
+	if !ok {
+		return
+	}
 	scope := r.URL.Query().Get("scope")
-	commit := r.URL.Query().Get("commit")
 	session := s.session.Load()
 	info := session.GetSessionInfoScoped(scope, commit)
 
@@ -1919,8 +1935,11 @@ func (s *Server) handleFileDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	commit, ok := parseCommitParam(w, r)
+	if !ok {
+		return
+	}
 	scope := r.URL.Query().Get("scope")
-	commit := r.URL.Query().Get("commit")
 	ignoreWS := r.URL.Query().Get("w") == "1"
 	snapshot, ok := s.session.Load().GetFileDiffSnapshotScoped(path, scope, commit, ignoreWS)
 	if !ok {
