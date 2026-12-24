@@ -90,6 +90,12 @@ func TestTryGitFetch_DoesNotPromptOn401(t *testing.T) {
 	}))
 	defer srv.Close()
 
+	// Keep the developer's credential helpers and askpass programs out of the
+	// test: GIT_TERMINAL_PROMPT=0 only disables the tty prompt.
+	isolateGitConfig(t)
+	t.Setenv("GIT_ASKPASS", "")
+	t.Setenv("SSH_ASKPASS", "")
+
 	dir := InitTestRepo(t)
 	start := time.Now()
 	err := tryGitFetchForTest(dir, srv.URL+"/fork.git", "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef")
@@ -99,6 +105,12 @@ func TestTryGitFetch_DoesNotPromptOn401(t *testing.T) {
 	}
 	if elapsed > 10*time.Second {
 		t.Fatalf("tryGitFetch took %v (likely blocked waiting for tty credentials): %v", elapsed, err)
+	}
+	// Without a tty (CI) git fails fast even when prompts are enabled, so the
+	// timing check alone can't catch a regression. This message only appears
+	// when GIT_TERMINAL_PROMPT=0 is in effect.
+	if !strings.Contains(err.Error(), "terminal prompts disabled") {
+		t.Fatalf("expected GIT_TERMINAL_PROMPT=0 to be in effect, got: %v", err)
 	}
 }
 
