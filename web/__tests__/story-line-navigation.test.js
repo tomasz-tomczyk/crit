@@ -27,7 +27,7 @@ const source = [
   extractFunction('storyRawHunksWithTrailingContext'),
   extractFunction('buildContextLines'),
   extractFunction('expandHunksForComments'),
-  'function buildHunkHeader() { return "@@"; }',
+  extractFunction('buildHunkHeader'),
   extractFunction('autoExpandSmallGaps'),
   extractFunction('storyRawHunkForLine'),
   extractFunction('storyDisplayAnchorForLine'),
@@ -60,6 +60,26 @@ const fileNavigation = new Function(fileNavigationSource)();
 
 function line(Type, OldNum, NewNum) {
   return { Type, OldNum, NewNum };
+}
+
+function hunk(oldStart, oldCount, newStart, newCount, Lines) {
+  return {
+    OldStart: oldStart,
+    OldCount: oldCount,
+    NewStart: newStart,
+    NewCount: newCount,
+    Header: `@@ -${oldStart},${oldCount} +${newStart},${newCount} @@`,
+    Lines,
+  };
+}
+
+function assertHunkCountsMatchHeader(mergedHunk) {
+  const match = /^@@ -(\d+),(\d+) \+(\d+),(\d+) @@/.exec(mergedHunk.Header);
+  assert.ok(match, `invalid hunk header: ${mergedHunk.Header}`);
+  assert.equal(mergedHunk.OldCount, Number(match[2]));
+  assert.equal(mergedHunk.NewCount, Number(match[4]));
+  assert.equal(mergedHunk.Lines.filter(({ Type }) => Type === 'context' || Type === 'del').length, mergedHunk.OldCount);
+  assert.equal(mergedHunk.Lines.filter(({ Type }) => Type === 'context' || Type === 'add').length, mergedHunk.NewCount);
 }
 
 test('new-side line wins over an old-side collision after a net deletion', () => {
@@ -133,6 +153,71 @@ test('merged visual hunk preserves raw ownership for both sides', () => {
   const oldMatch = storyRawHunkForLine(file.diffHunks, 17, 'old');
   assert.equal(newMatch.rawHunk.OldStart, 24);
   assert.equal(oldMatch.rawHunk.OldStart, 7);
+});
+
+test('auto expansion merges pure insertions/deletions with changes using exact hunk ranges', () => {
+  const cases = [
+    {
+      name: 'insertion before change',
+      hunks: [
+        hunk(1, 0, 2, 1, [line('add', 0, 2)]),
+        hunk(3, 1, 4, 1, [line('del', 3, 0), line('add', 0, 4)]),
+      ],
+      expectedStarts: [2, 2],
+      expectedCounts: [2, 3],
+    },
+    {
+      name: 'change before insertion',
+      hunks: [
+        hunk(1, 1, 1, 1, [line('del', 1, 0), line('add', 0, 1)]),
+        hunk(3, 0, 4, 1, [line('add', 0, 4)]),
+      ],
+      expectedStarts: [1, 1],
+      expectedCounts: [3, 4],
+    },
+    {
+      name: 'deletion before change',
+      hunks: [
+        hunk(2, 1, 1, 0, [line('del', 2, 0)]),
+        hunk(4, 1, 3, 1, [line('del', 4, 0), line('add', 0, 3)]),
+      ],
+      expectedStarts: [2, 2],
+      expectedCounts: [3, 2],
+    },
+    {
+      name: 'change before deletion',
+      hunks: [
+        hunk(1, 1, 1, 1, [line('del', 1, 0), line('add', 0, 1)]),
+        hunk(4, 1, 3, 0, [line('del', 4, 0)]),
+      ],
+      expectedStarts: [1, 1],
+      expectedCounts: [4, 3],
+    },
+    {
+      name: 'normal context remains unchanged',
+      hunks: [
+        hunk(1, 2, 1, 2, [line('context', 1, 1), line('del', 2, 0), line('add', 0, 2)]),
+        hunk(4, 1, 4, 1, [line('del', 4, 0), line('add', 0, 4)]),
+      ],
+      expectedStarts: [1, 1],
+      expectedCounts: [4, 4],
+    },
+  ];
+
+  for (const { name, hunks, expectedStarts, expectedCounts } of cases) {
+    const file = {
+      content: Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join('\n'),
+      diffHunks: hunks,
+    };
+
+    autoExpandSmallGaps(file);
+
+    assert.equal(file.diffHunks.length, 1, name);
+    const [merged] = file.diffHunks;
+    assert.deepEqual([merged.OldStart, merged.NewStart], expectedStarts, name);
+    assert.deepEqual([merged.OldCount, merged.NewCount], expectedCounts, name);
+    assertHunkCountsMatchHeader(merged);
+  }
 });
 
 test('comment-gap expansion preserves the later raw hunk owner', () => {

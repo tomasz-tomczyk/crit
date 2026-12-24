@@ -4766,13 +4766,18 @@
     const hunks = file.diffHunks;
     let i = 0;
     while (i < hunks.length - 1) {
-      const prevNewEnd = hunks[i].NewStart + hunks[i].NewCount;
-      const prevOldEnd = hunks[i].OldStart + hunks[i].OldCount;
-      const gap = hunks[i + 1].NewStart - prevNewEnd;
-      if (gap > 0 && gap <= 8) {
+      const previous = hunks[i];
+      const next = hunks[i + 1];
+      const prevNewEnd = previous.NewStart + previous.NewCount + (previous.NewCount === 0 ? 1 : 0);
+      const prevOldEnd = previous.OldStart + previous.OldCount + (previous.OldCount === 0 ? 1 : 0);
+      const nextNewStart = next.NewStart + (next.NewCount === 0 ? 1 : 0);
+      const nextOldStart = next.OldStart + (next.OldCount === 0 ? 1 : 0);
+      const newGap = nextNewStart - prevNewEnd;
+      const oldGap = nextOldStart - prevOldEnd;
+      if (newGap > 0 && newGap <= 8 && newGap === oldGap) {
         // Build context lines to bridge the gap
         const contextLines = [];
-        for (let j = 0; j < gap; j++) {
+        for (let j = 0; j < newGap; j++) {
           const newLineNum = prevNewEnd + j;
           const oldLineNum = prevOldEnd + j;
           const text = newLineNum <= contentLines.length ? contentLines[newLineNum - 1] : '';
@@ -4780,18 +4785,18 @@
         }
         // Merge: prev hunk + context lines + next hunk → single hunk
         const merged = {
-          OldStart: hunks[i].OldStart,
-          NewStart: hunks[i].NewStart,
-          Lines: hunks[i].Lines.concat(contextLines, hunks[i + 1].Lines),
+          OldStart: previous.OldStart + (previous.OldCount === 0 ? 1 : 0),
+          NewStart: previous.NewStart + (previous.NewCount === 0 ? 1 : 0),
+          Lines: previous.Lines.concat(contextLines, next.Lines),
           // Story refs identify raw hunks by OldStart. Keep that identity when
           // nearby hunks become one visual hunk so comment navigation can
           // still select the chapter that owns the matched raw line.
-          _StoryRawHunks: storyRawHunksWithTrailingContext(hunks[i], contextLines)
-            .concat(storyRawHunks(hunks[i + 1]))
+          _StoryRawHunks: storyRawHunksWithTrailingContext(previous, contextLines)
+            .concat(storyRawHunks(next))
         };
-        merged.OldCount = (hunks[i + 1].OldStart + hunks[i + 1].OldCount) - merged.OldStart;
-        merged.NewCount = (hunks[i + 1].NewStart + hunks[i + 1].NewCount) - merged.NewStart;
-        merged.Header = buildHunkHeader(merged.OldStart, merged.OldCount, merged.NewStart, merged.NewCount, hunks[i].Header);
+        merged.OldCount = next.OldStart + (next.OldCount === 0 ? 1 : next.OldCount) - merged.OldStart;
+        merged.NewCount = next.NewStart + (next.NewCount === 0 ? 1 : next.NewCount) - merged.NewStart;
+        merged.Header = buildHunkHeader(merged.OldStart, merged.OldCount, merged.NewStart, merged.NewCount, previous.Header);
         // Replace both with merged — don't increment i to check merged against next
         hunks.splice(i, 2, merged);
       } else {
