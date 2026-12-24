@@ -80,4 +80,23 @@ test.describe('Desktop chrome invariants', () => {
     const viewed = await box('.viewed-count');
     expect(viewed.height).toBeLessThan(30);
   });
+
+  for (const width of [1280, 930, 769]) {
+    test(`header with comments stays inside a ${width}px window (#1245)`, async ({ page, request }) => {
+      await request.post('/api/comments', { data: { body: 'Review-level note' } });
+      await page.setViewportSize({ width, height: 800 });
+      await loadPage(page);
+      await expect(page.locator('#finishBtn')).toBeVisible();
+
+      await expect(async () => {
+        const overflow = await page.evaluate(() => ({
+          page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          finish: document.getElementById('responseToggle')!.getBoundingClientRect().right
+            - document.documentElement.clientWidth,
+        }));
+        expect(overflow.page).toBeLessThanOrEqual(0);
+        expect(overflow.finish).toBeLessThanOrEqual(0);
+      }).toPass();
+    });
+  }
 });
