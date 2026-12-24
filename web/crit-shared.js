@@ -1040,6 +1040,189 @@
     attachImageDragDrop(textarea);
   }
 
+  // ===== Markdown formatting shortcuts for comment/reply forms =====
+  function countRun(str, ch, fromEnd) {
+    var count = 0;
+    if (fromEnd) {
+      for (var i = str.length - 1; i >= 0 && str.charAt(i) === ch; i--) count++;
+    } else {
+      for (var j = 0; j < str.length && str.charAt(j) === ch; j++) count++;
+    }
+    return count;
+  }
+
+  function isWrappedByMarker(before, after, marker) {
+    if (marker === '*') {
+      // Distinguish *italic* from **bold**: an odd run of * on both sides means italic is active.
+      return (countRun(before, '*', true) % 2 === 1) && (countRun(after, '*', false) % 2 === 1);
+    }
+    if (marker === '`') {
+      return countRun(before, '`', true) === 1 && countRun(after, '`', false) === 1;
+    }
+    return before.slice(-marker.length) === marker && after.slice(0, marker.length) === marker;
+  }
+
+  function hasInnerMarker(selected, marker) {
+    var mLen = marker.length;
+    if (selected.length < mLen * 2) return false;
+    if (selected.slice(0, mLen) !== marker || selected.slice(-mLen) !== marker) return false;
+    if (marker === '*') {
+      // Avoid stripping **bold** when toggling *italic* unless wrapped in ***...***.
+      return (countRun(selected, '*', false) % 2 === 1) && (countRun(selected, '*', true) % 2 === 1);
+    }
+    if (marker === '`') {
+      return countRun(selected, '`', false) === 1 && countRun(selected, '`', true) === 1;
+    }
+    return true;
+  }
+
+  function formatMarkdownShortcut(value, selStart, selEnd, key) {
+    var text = typeof value === 'string' ? value : '';
+    var start = typeof selStart === 'number' ? selStart : text.length;
+    var end = typeof selEnd === 'number' ? selEnd : start;
+    if (start > end) {
+      var tmp = start;
+      start = end;
+      end = tmp;
+    }
+    if (start < 0) start = 0;
+    if (end > text.length) end = text.length;
+
+    var k = String(key || '').toLowerCase();
+    var before = text.slice(0, start);
+    var selected = text.slice(start, end);
+    var after = text.slice(end);
+
+    if (k === 'b' || k === 'i' || k === 'e') {
+      var marker = k === 'b' ? '**' : (k === 'i' ? '*' : '`');
+      var mLen = marker.length;
+
+      // Toggle off if markers sit directly outside the selection.
+      if (isWrappedByMarker(before, after, marker)) {
+        return {
+          replaceStart: start - mLen,
+          replaceEnd: end + mLen,
+          insertText: selected,
+          value: before.slice(0, -mLen) + selected + after.slice(mLen),
+          selectionStart: start - mLen,
+          selectionEnd: end - mLen,
+        };
+      }
+
+      // Toggle off if the selection itself includes matching outer markers.
+      if (hasInnerMarker(selected, marker)) {
+        var inner = selected.slice(mLen, -mLen);
+        return {
+          replaceStart: start,
+          replaceEnd: end,
+          insertText: inner,
+          value: before + inner + after,
+          selectionStart: start,
+          selectionEnd: start + inner.length,
+        };
+      }
+
+      var wrapped = marker + selected + marker;
+      return {
+        replaceStart: start,
+        replaceEnd: end,
+        insertText: wrapped,
+        value: before + wrapped + after,
+        selectionStart: start + mLen,
+        selectionEnd: end + mLen,
+      };
+    }
+
+    if (k === 'k') {
+      var trimmed = selected.trim();
+      if (selected.length > 0 && /^https?:\/\/\S+$/i.test(trimmed)) {
+        var urlLink = '[](' + trimmed + ')';
+        return {
+          replaceStart: start,
+          replaceEnd: end,
+          insertText: urlLink,
+          value: before + urlLink + after,
+          selectionStart: start + 1,
+          selectionEnd: start + 1,
+        };
+      }
+      if (selected.length > 0) {
+        var textLink = '[' + selected + '](url)';
+        var urlStart = start + selected.length + 3;
+        return {
+          replaceStart: start,
+          replaceEnd: end,
+          insertText: textLink,
+          value: before + textLink + after,
+          selectionStart: urlStart,
+          selectionEnd: urlStart + 3,
+        };
+      }
+      var emptyLink = '[](url)';
+      return {
+        replaceStart: start,
+        replaceEnd: end,
+        insertText: emptyLink,
+        value: before + emptyLink + after,
+        selectionStart: start + 1,
+        selectionEnd: start + 1,
+      };
+    }
+
+    return null;
+  }
+
+  function applyMarkdownEdit(textarea, edit) {
+    var appliedViaExec = false;
+    var expectedValue = edit.value;
+    if (typeof document !== 'undefined' && typeof document.execCommand === 'function') {
+      try {
+        if (typeof textarea.setSelectionRange === 'function') {
+          textarea.setSelectionRange(edit.replaceStart, edit.replaceEnd);
+        }
+        appliedViaExec = !!document.execCommand('insertText', false, edit.insertText) &&
+          textarea.value === expectedValue;
+      } catch (_) {
+        appliedViaExec = false;
+      }
+    }
+
+    if (!appliedViaExec) {
+      if (typeof textarea.setRangeText === 'function') {
+        textarea.setRangeText(edit.insertText, edit.replaceStart, edit.replaceEnd);
+      } else {
+        textarea.value = expectedValue;
+      }
+      if (typeof textarea.dispatchEvent === 'function') {
+        var evt = typeof Event === 'function' ? new Event('input', { bubbles: true }) : { type: 'input' };
+        textarea.dispatchEvent(evt);
+      }
+    }
+
+    if (typeof textarea.setSelectionRange === 'function') {
+      try {
+        textarea.setSelectionRange(edit.selectionStart, edit.selectionEnd);
+      } catch (_) {}
+    } else {
+      textarea.selectionStart = edit.selectionStart;
+      textarea.selectionEnd = edit.selectionEnd;
+    }
+  }
+
+  function attachMarkdownShortcuts(textarea) {
+    if (!textarea || textarea._mdShortcutsAttached) return;
+    textarea._mdShortcutsAttached = true;
+    textarea.addEventListener('keydown', function (e) {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+      var edit = formatMarkdownShortcut(textarea.value, textarea.selectionStart, textarea.selectionEnd, e.key);
+      if (!edit) return;
+      e.preventDefault();
+      if (typeof e.stopPropagation === 'function') e.stopPropagation();
+      applyMarkdownEdit(textarea, edit);
+    });
+  }
+
   // ===== Tip rotation for waiting modal =====
   var _tipInterval = null;
   var _lastTip = '';
@@ -1368,6 +1551,8 @@
     installSidebarResize,
     computeResizeDelta,
     attachImageUploads,
+    formatMarkdownShortcut,
+    attachMarkdownShortcuts,
     showDisconnected,
     lockFinishBtnIfStopped,
     startTipRotation,
