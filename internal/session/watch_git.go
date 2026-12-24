@@ -40,10 +40,9 @@ func statPaths(paths []string) map[string]pathStat {
 
 // fingerprintResult is what a backstop run sends back to the watch loop.
 type fingerprintResult struct {
-	fp       string
-	took     time.Duration
-	gen      int // waiting phase the run belongs to
-	startSeq int // cheap edit count when the run started
+	fp   string
+	took time.Duration
+	gen  int // waiting phase the run belongs to
 }
 
 // gitWatcher counts the agent's edits while crit waits for the agent (between
@@ -274,13 +273,13 @@ func (w *gitWatcher) startFingerprint() {
 		return
 	}
 	w.inFlight = true
-	gen, seq := w.gen, w.cheapSeq
+	gen := w.gen
 	fingerprint := w.fingerprint
 	results := w.results
 	go func() {
 		start := time.Now()
 		fp := fingerprint()
-		results <- fingerprintResult{fp: fp, took: time.Since(start), gen: gen, startSeq: seq}
+		results <- fingerprintResult{fp: fp, took: time.Since(start), gen: gen}
 	}()
 }
 
@@ -291,10 +290,10 @@ func (w *gitWatcher) startFingerprint() {
 // count once, unless the cheap signal already counted an edit.
 //
 // To avoid counting one edit twice, a changed fingerprint counts only when
-// the cheap signal counted nothing since the run that gave the baseline
-// started. This can miss an edit the cheap signal cannot see when another
-// edit was counted in the same window; the count is a rough guide, so a
-// miss is better than a double count.
+// the cheap signal has not counted an edit since the previous fingerprint
+// result was handled. This can miss an edit the cheap signal cannot see when
+// another edit was counted in the same window; the count is a rough guide, so
+// a miss is better than a double count.
 func (w *gitWatcher) handleFingerprint(r fingerprintResult) {
 	w.inFlight = false
 	if r.gen != w.gen || !w.waiting || !w.s.isWaitingForAgent() {
@@ -311,7 +310,10 @@ func (w *gitWatcher) handleFingerprint(r fingerprintResult) {
 	}
 	w.fpBase = r.fp
 	w.fpHasBase = true
-	w.fpBaseSeq = r.startSeq
+	// Record the cheap-signal sequence after processing this result. Using
+	// the run's start sequence lets a cheap detection that happened while the
+	// run was in flight be counted again by the next backstop result.
+	w.fpBaseSeq = w.cheapSeq
 	w.nextRun = time.Now().Add(w.backstopDelay(r.took))
 	w.scheduleFingerprint()
 }
