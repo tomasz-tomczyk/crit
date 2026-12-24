@@ -1822,6 +1822,301 @@
     renderMobileFilePicker();
   }
 
+  function navigateToFile(path) {
+    // In story view, clicking or jumping to a file activates its owning chapter
+    // and scrolls to its hunk group; otherwise use the flat-view scroll.
+    const chipPage = storyState && storyState.fileChapters.has(path)
+      ? storyPageId(storyState.pages[Array.from(storyState.fileChapters.get(path))[0]])
+      : null;
+    if (storyActive() && chipPage) {
+      showStory(chipPage);
+      requestAnimationFrame(function () {
+        const pane = document.getElementById('storyPane');
+        const group = pane && pane.querySelector('.crit-story-file-group[data-story-file="' + CSS.escape(path) + '"]');
+        if (group) group.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+      return;
+    }
+    scrollToFile(path);
+  }
+
+  // ===== Fuzzy File Finder (Cmd/Ctrl+P, issue #857) =====
+  function scoreFuzzySubsequence(queryLower, text, baseOffset, baseStart) {
+    const textLower = text.toLowerCase();
+    const indices = [];
+    let score = 0;
+    let ti = 0;
+    let prevMatch = -2;
+
+    for (let qi = 0; qi < queryLower.length; qi++) {
+      const qch = queryLower[qi];
+      let found = -1;
+      for (let i = ti; i < textLower.length; i++) {
+        if (textLower[i] === qch) {
+          found = i;
+          break;
+        }
+      }
+      if (found === -1) return null;
+
+      const absIdx = baseOffset + found;
+      indices.push(absIdx);
+      score += 1;
+      if (found === prevMatch + 1) {
+        score += 8;
+      }
+      if (found === 0) {
+        score += 12;
+      } else {
+        const prevCh = text[found - 1];
+        const curCh = text[found];
+        if (prevCh === '/' || prevCh === '_' || prevCh === '-' || prevCh === '.') {
+          score += 10;
+        } else if (prevCh >= 'a' && prevCh <= 'z' && curCh >= 'A' && curCh <= 'Z') {
+          score += 8;
+        }
+      }
+      if (absIdx >= baseStart) {
+        score += 6;
+      }
+      prevMatch = found;
+      ti = found + 1;
+    }
+
+    // Prefer tighter spans and shorter paths on ties.
+    const span = indices.length > 1 ? (indices[indices.length - 1] - indices[0] + 1) : 1;
+    score -= (span - queryLower.length) * 0.5;
+    score -= text.length * 0.05;
+    return { score: score, indices: indices };
+  }
+
+  function fuzzyMatchPath(query, targetPath) {
+    const trimmed = String(query || '').trim();
+    if (!trimmed) return { score: 0, indices: [] };
+
+    const qLower = trimmed.toLowerCase();
+    const lastSlash = targetPath.lastIndexOf('/');
+    const baseStart = lastSlash + 1;
+    const baseName = targetPath.slice(baseStart);
+
+    const baseMatch = scoreFuzzySubsequence(qLower, baseName, baseStart, baseStart);
+    if (baseMatch) {
+      baseMatch.score += 15;
+      if (baseName.toLowerCase().startsWith(qLower)) {
+        baseMatch.score += 20;
+      }
+    }
+    const fullMatch = scoreFuzzySubsequence(qLower, targetPath, 0, baseStart);
+    if (!baseMatch) return fullMatch;
+    if (!fullMatch || baseMatch.score >= fullMatch.score) return baseMatch;
+    return fullMatch;
+  }
+
+  function rankFuzzyFiles(query, fileList) {
+    const trimmed = String(query || '').trim();
+    const matches = [];
+    for (let i = 0; i < fileList.length; i++) {
+      const f = fileList[i];
+      const match = fuzzyMatchPath(trimmed, f.path);
+      if (match) {
+        matches.push({ file: f, score: match.score, indices: match.indices, order: i });
+      }
+    }
+    if (trimmed) {
+      matches.sort(function(a, b) {
+        if (b.score !== a.score) return b.score - a.score;
+        return a.order - b.order;
+      });
+    }
+    return matches;
+  }
+
+  function highlightFuzzyRange(text, indices, offset) {
+    if (!text) return '';
+    if (!indices || indices.length === 0) return escapeHtml(text);
+    const localSet = new Set();
+    for (let i = 0; i < indices.length; i++) {
+      const local = indices[i] - offset;
+      if (local >= 0 && local < text.length) localSet.add(local);
+    }
+    if (localSet.size === 0) return escapeHtml(text);
+
+    let out = '';
+    let i = 0;
+    while (i < text.length) {
+      if (localSet.has(i)) {
+        let j = i + 1;
+        while (j < text.length && localSet.has(j)) j++;
+        out += '<mark>' + escapeHtml(text.slice(i, j)) + '</mark>';
+        i = j;
+      } else {
+        let j = i + 1;
+        while (j < text.length && !localSet.has(j)) j++;
+        out += escapeHtml(text.slice(i, j));
+        i = j;
+      }
+    }
+    return out;
+  }
+
+  const FILE_FINDER_MAX_RESULTS = 50;
+  let fileFinderMatches = [];
+  let fileFinderSelectedIndex = 0;
+  let fileFinderReturnFocus = null;
+
+  function isFileFinderOpen() {
+    const dlg = document.getElementById('fileFinderDialog');
+    return !!(dlg && dlg.open);
+  }
+
+  function closeFileFinder(restoreFocus) {
+    const dlg = document.getElementById('fileFinderDialog');
+    if (dlg && dlg.open) dlg.close();
+    if (restoreFocus !== false && fileFinderReturnFocus && typeof fileFinderReturnFocus.focus === 'function') {
+      try { fileFinderReturnFocus.focus(); } catch { /* element may be detached */ }
+    }
+    fileFinderReturnFocus = null;
+  }
+
+  function updateFileFinderActiveRow() {
+    const listEl = document.getElementById('fileFinderList');
+    if (!listEl) return;
+    const rows = listEl.querySelectorAll('.file-finder-item');
+    for (let i = 0; i < rows.length; i++) {
+      const active = i === fileFinderSelectedIndex;
+      rows[i].classList.toggle('active', active);
+      rows[i].setAttribute('aria-selected', active ? 'true' : 'false');
+      if (active) rows[i].scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function selectFileFinderItem(index) {
+    const match = fileFinderMatches[index];
+    if (!match) return;
+    closeFileFinder(false);
+    navigateToFile(match.file.path);
+  }
+
+  function renderFileFinderResults(query) {
+    const listEl = document.getElementById('fileFinderList');
+    const countEl = document.getElementById('fileFinderCount');
+    if (!listEl) return;
+
+    const allMatches = rankFuzzyFiles(query, files);
+    const visible = allMatches.slice(0, FILE_FINDER_MAX_RESULTS);
+    fileFinderMatches = visible;
+    fileFinderSelectedIndex = 0;
+
+    listEl.innerHTML = '';
+    if (countEl) {
+      countEl.textContent = allMatches.length > FILE_FINDER_MAX_RESULTS
+        ? 'Showing ' + FILE_FINDER_MAX_RESULTS + ' of ' + allMatches.length
+        : allMatches.length + (allMatches.length === 1 ? ' file' : ' files');
+    }
+
+    if (visible.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'file-finder-empty';
+      empty.textContent = 'No matching files';
+      listEl.appendChild(empty);
+      return;
+    }
+
+    for (let i = 0; i < visible.length; i++) {
+      const m = visible[i];
+      const f = m.file;
+      const slash = f.path.lastIndexOf('/');
+      const dirPart = slash >= 0 ? f.path.slice(0, slash) : '';
+      const namePart = slash >= 0 ? f.path.slice(slash + 1) : f.path;
+      const iconHtml = session.mode === 'git' ? fileStatusIcon(f.status) : fileStatusIcon('');
+
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'file-finder-item' + (i === 0 ? ' active' : '') + (f.viewed ? ' viewed' : '');
+      item.setAttribute('role', 'option');
+      item.setAttribute('aria-selected', i === 0 ? 'true' : 'false');
+      item.dataset.finderIndex = String(i);
+
+      let html =
+        '<span class="tree-file-icon">' + iconHtml + '</span>' +
+        '<span class="file-finder-path">' +
+          '<span class="file-finder-name">' + highlightFuzzyRange(namePart, m.indices, slash + 1) + '</span>' +
+          (dirPart ? '<span class="file-finder-dir">' + highlightFuzzyRange(dirPart, m.indices, 0) + '</span>' : '') +
+        '</span>';
+      if (f.viewed) {
+        html += '<span class="tree-viewed-check" title="Viewed">&#10003;</span>';
+      }
+      const unresolvedCount = f.comments.filter(function(c) { return !c.resolved; }).length;
+      if (unresolvedCount > 0) {
+        html += '<span class="tree-comment-badge">' + unresolvedCount + '</span>';
+      }
+      item.innerHTML = html;
+
+      (function(idx) {
+        item.addEventListener('click', function() { selectFileFinderItem(idx); });
+      })(i);
+      listEl.appendChild(item);
+    }
+  }
+
+  function openFileFinder() {
+    const dlg = document.getElementById('fileFinderDialog');
+    const input = document.getElementById('fileFinderInput');
+    if (!dlg || !input || files.length === 0) return;
+    fileFinderReturnFocus = document.activeElement;
+    input.value = '';
+    renderFileFinderResults('');
+    if (!dlg.open) dlg.showModal();
+    input.focus();
+  }
+
+  (function wireFileFinder() {
+    const dlg = document.getElementById('fileFinderDialog');
+    const input = document.getElementById('fileFinderInput');
+    const searchBtn = document.getElementById('fileTreeSearchBtn');
+    if (searchBtn) {
+      searchBtn.addEventListener('click', function() { openFileFinder(); });
+    }
+    if (!dlg || !input) return;
+
+    input.addEventListener('input', function() {
+      renderFileFinderResults(input.value);
+    });
+    dlg.addEventListener('click', function(e) {
+      if (e.target === dlg) closeFileFinder(true);
+    });
+    dlg.addEventListener('cancel', function(e) {
+      e.preventDefault();
+      closeFileFinder(true);
+    });
+    dlg.addEventListener('keydown', function(e) {
+      e.stopPropagation();
+      if (e.isComposing) return;
+      const count = fileFinderMatches.length;
+      if (e.key === 'ArrowDown' || (e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'n')) {
+        if (count > 0) {
+          e.preventDefault();
+          fileFinderSelectedIndex = (fileFinderSelectedIndex + 1) % count;
+          updateFileFinderActiveRow();
+        }
+      } else if (e.key === 'ArrowUp' || (e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'p')) {
+        if (count > 0) {
+          e.preventDefault();
+          fileFinderSelectedIndex = (fileFinderSelectedIndex - 1 + count) % count;
+          updateFileFinderActiveRow();
+        }
+      } else if (e.key === 'Enter') {
+        if (count > 0) {
+          e.preventDefault();
+          selectFileFinderItem(fileFinderSelectedIndex);
+        }
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closeFileFinder(true);
+      }
+    });
+  })();
+
   // Mobile (≤768px) replaces the file-tree sidebar with a sticky <select>.
   // Populates options from the current session files; clicking an option
   // scrolls that file's section into view. No-op (and hidden) when there's
@@ -1976,21 +2271,7 @@
 
       (function(path) {
         fileEl.addEventListener('click', function() {
-          // In story view, clicking a file activates its owning chapter and
-          // scrolls to its hunk group; otherwise use the flat-view scroll.
-          const chipPage = storyState && storyState.fileChapters.has(path)
-            ? storyPageId(storyState.pages[Array.from(storyState.fileChapters.get(path))[0]])
-            : null;
-          if (storyActive() && chipPage) {
-            showStory(chipPage);
-            requestAnimationFrame(function () {
-              const pane = document.getElementById('storyPane');
-              const group = pane && pane.querySelector('.crit-story-file-group[data-story-file="' + CSS.escape(path) + '"]');
-              if (group) group.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            });
-            return;
-          }
-          scrollToFile(path);
+          navigateToFile(path);
         });
       })(f.path);
 
@@ -3191,9 +3472,20 @@
         return;
       }
       const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-      if (!mod || e.altKey) return;
+      if (!mod || e.altKey || e.isComposing) return;
       const key = e.key.toLowerCase();
-      if (key === 'f' && !e.shiftKey) {
+      if (key === 'p' && !e.shiftKey) {
+        if (isFileFinderOpen()) {
+          e.preventDefault();
+          e.stopPropagation();
+          closeFileFinder(true);
+          return;
+        }
+        if (files.length === 0 || settingsPanelOpen || document.querySelector('.diagram-overlay.active') || document.querySelector('dialog[open]')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openFileFinder();
+      } else if (key === 'f' && !e.shiftKey) {
         if (!pierreFindActive()) return;
         const active = document.activeElement;
         if (pierreFindOpen() && active && active.closest && active.closest('[data-search-panel-overlay]')) return;

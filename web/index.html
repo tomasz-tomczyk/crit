@@ -177,6 +177,9 @@
     <div class="file-tree-header">
       <span class="file-tree-title">Files</span>
       <span class="file-tree-stats" id="fileTreeStats"></span>
+      <button type="button" class="file-tree-search-btn" id="fileTreeSearchBtn" title="Jump to file (Cmd/Ctrl+P)" aria-label="Jump to file">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+      </button>
     </div>
     <div class="commit-picker" id="commitDropdown" style="display:none">
       <button class="commit-picker-btn" id="commitDropdownBtn">
@@ -286,6 +289,18 @@
       </button>
     </div>
   </form>
+</dialog>
+
+<dialog class="file-finder-dialog" id="fileFinderDialog" aria-label="Jump to file">
+  <div class="file-finder-header">
+    <svg class="file-finder-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+    <input type="text" class="file-finder-input" id="fileFinderInput" placeholder="Jump to file…" aria-label="Jump to file" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="fileFinderList" autocomplete="off" spellcheck="false">
+  </div>
+  <div class="file-finder-list" id="fileFinderList" role="listbox" aria-label="Matching files"></div>
+  <div class="file-finder-footer" id="fileFinderFooter">
+    <span><kbd>↑↓</kbd> navigate · <kbd>↵</kbd> open · <kbd>Esc</kbd> close</span>
+    <span class="file-finder-count" id="fileFinderCount"></span>
+  </div>
 </dialog>
 
 <dialog class="waiting-dialog finish-error-dialog" id="finishErrorDialog" aria-labelledby="finishErrorHeading" aria-describedby="finishErrorMessage">

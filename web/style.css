@@ -4381,7 +4381,8 @@ body.file-tree-anim #fileTreeResizer { transition: flex-basis 0.22s ease; }
 .file-tree-stats .tree-stat-add { color: var(--crit-green); }
 .file-tree-stats .tree-stat-del { color: var(--crit-red); }
 
-.file-tree-collapse-btn {
+.file-tree-collapse-btn,
+.file-tree-search-btn {
   background: none;
   border: none;
   padding: 2px;
@@ -4392,7 +4393,8 @@ body.file-tree-anim #fileTreeResizer { transition: flex-basis 0.22s ease; }
   border-radius: 3px;
   transition: color 0.12s, background 0.12s;
 }
-.file-tree-collapse-btn:hover {
+.file-tree-collapse-btn:hover,
+.file-tree-search-btn:hover {
   color: var(--crit-editor-fg-secondary);
   background: var(--crit-editor-bg-hover);
 }
@@ -4401,6 +4403,128 @@ body.file-tree-anim #fileTreeResizer { transition: flex-basis 0.22s ease; }
 }
 .file-tree-collapse-btn.all-collapsed svg {
   transform: rotate(180deg);
+}
+
+/* Fuzzy file finder (Cmd/Ctrl+P) */
+.file-finder-dialog {
+  margin: 12vh auto auto;
+  padding: 0;
+  width: min(560px, calc(100vw - 32px));
+  max-height: 70vh;
+  border: 1px solid var(--crit-border-strong);
+  border-radius: 10px;
+  background: var(--crit-bg-card);
+  color: var(--crit-fg-primary);
+  box-shadow: var(--crit-response-shadow);
+  overflow: hidden;
+}
+.file-finder-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.file-finder-dialog::backdrop {
+  background: var(--crit-response-backdrop);
+}
+.file-finder-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--crit-border);
+}
+.file-finder-icon {
+  color: var(--crit-fg-muted);
+  flex-shrink: 0;
+}
+.file-finder-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--crit-fg-primary);
+  font-size: 14px;
+  font-family: inherit;
+}
+.file-finder-input::placeholder {
+  color: var(--crit-fg-muted);
+}
+.file-finder-list {
+  overflow-y: auto;
+  max-height: 48vh;
+  padding: 6px;
+}
+.file-finder-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--crit-fg-primary);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.file-finder-item:hover,
+.file-finder-item.active {
+  background: var(--crit-brand-subtle);
+}
+.file-finder-item.viewed .file-finder-name {
+  opacity: 0.7;
+}
+.file-finder-path {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+}
+.file-finder-name {
+  font-family: var(--crit-font-mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.file-finder-dir {
+  font-family: var(--crit-font-mono);
+  font-size: 11px;
+  color: var(--crit-fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.file-finder-item mark {
+  background: var(--crit-find-bg);
+  color: var(--crit-fg-primary);
+  border-radius: 2px;
+  padding: 0 1px;
+}
+.file-finder-empty {
+  padding: 20px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--crit-fg-muted);
+}
+.file-finder-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 14px;
+  border-top: 1px solid var(--crit-border);
+  font-size: 11px;
+  color: var(--crit-fg-muted);
+}
+.file-finder-footer kbd {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--crit-response-kbd-bg);
+  border: 1px solid var(--crit-response-kbd-border);
+  font-family: var(--crit-font-mono);
+  font-size: 10px;
 }
 
 .file-tree-body {
