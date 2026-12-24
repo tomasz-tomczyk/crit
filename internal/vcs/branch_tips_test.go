@@ -1,6 +1,7 @@
 package vcs
 
 import (
+	"slices"
 	"testing"
 )
 
@@ -48,28 +49,14 @@ func TestRemoteBranchTips_Git_ExcludesDefaultAndHEAD(t *testing.T) {
 	headSHA := GitRun(t, dir, "rev-parse", "HEAD")
 	GitRun(t, dir, "update-ref", "refs/remotes/origin/feat-x", headSHA)
 	GitRun(t, dir, "update-ref", "refs/remotes/origin/main", headSHA)
-	GitRun(t, dir, "update-ref", "refs/remotes/origin/HEAD", headSHA)
+	GitRun(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 
 	branches, err := RemoteBranchTips(&GitVCS{}, dir, "main")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, b := range branches {
-		if b.Name == "origin/main" || b.Name == "main" {
-			t.Errorf("default branch leaked: %+v", b)
-		}
-		if b.Name == "origin/HEAD" {
-			t.Errorf("HEAD pointer leaked: %+v", b)
-		}
-	}
-	found := false
-	for _, b := range branches {
-		if b.Name == "origin/feat-x" {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("origin/feat-x not in tips: %+v", branches)
+	if want := []BranchEntry{{Name: "origin/feat-x", HeadSHA: headSHA}}; !slices.Equal(branches, want) {
+		t.Errorf("RemoteBranchTips() = %+v, want %+v", branches, want)
 	}
 }
 

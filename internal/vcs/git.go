@@ -195,7 +195,7 @@ func detectDefaultBranch() string {
 // RemoteBranches returns the names of all remote branches (without the "origin/" prefix).
 // The result excludes HEAD. If dir is non-empty, git runs in that directory.
 func RemoteBranches(dir string) ([]string, error) {
-	cmd := exec.Command("git", "for-each-ref", "--format=%(refname:short)", "refs/remotes/origin/")
+	cmd := exec.Command("git", "for-each-ref", "--format=%(refname:lstrip=2)", "refs/remotes/origin/")
 	if dir != "" {
 		cmd.Dir = dir
 	}
@@ -990,7 +990,7 @@ func RemoteBranchTips(vcs VCS, repoRoot, defaultBranch string) ([]BranchEntry, e
 func remoteBranchTipsGit(repoRoot, defaultBranch string) ([]BranchEntry, error) {
 	out, err := RunGitInDir(repoRoot, "for-each-ref",
 		"--sort=-committerdate", "--count=40",
-		"--format=%(objectname) %(refname:short)",
+		"--format=%(objectname) %(refname:lstrip=2)",
 		"refs/remotes/")
 	if err != nil {
 		return nil, err

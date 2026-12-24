@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -609,24 +610,16 @@ func TestRemoteBranches(t *testing.T) {
 
 	testutil.Git(t, dir, "checkout", "main")
 
+	// A clone has a symbolic origin/HEAD ref, which git shortens to "origin".
+	testutil.Git(t, dir, "remote", "set-head", "origin", "main")
+
 	branches, err := RemoteBranches(dir)
 	if err != nil {
 		t.Fatalf("RemoteBranches: %v", err)
 	}
 
-	// Should contain "main" and "production", not "HEAD"
-	has := map[string]bool{}
-	for _, b := range branches {
-		has[b] = true
-	}
-	if !has["main"] {
-		t.Errorf("expected 'main' in branches, got %v", branches)
-	}
-	if !has["production"] {
-		t.Errorf("expected 'production' in branches, got %v", branches)
-	}
-	if has["HEAD"] {
-		t.Error("HEAD should be filtered out")
+	if want := []string{"main", "production"}; !slices.Equal(branches, want) {
+		t.Errorf("RemoteBranches() = %v, want %v", branches, want)
 	}
 }
 
