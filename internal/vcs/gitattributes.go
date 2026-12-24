@@ -127,7 +127,9 @@ func compileGitattrPattern(pattern string) (*regexp.Regexp, error) {
 			sb.WriteString("[^/]")
 			i++
 		default:
-			sb.WriteString(regexp.QuoteMeta(string(c)))
+			// Slice rather than string(c): that would turn each byte of a
+			// multi-byte character into a character of its own.
+			sb.WriteString(regexp.QuoteMeta(pat[i : i+1]))
 			i++
 		}
 	}
