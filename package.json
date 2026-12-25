@@ -24,7 +24,7 @@
   "devDependencies": {
     "esbuild": "0.28.2",
     "eslint": "10.17.0",
-    "shiki": "4.6.1",
+    "shiki": "4.8.2",
     "stylelint": "18.2.0"
   }
 }
