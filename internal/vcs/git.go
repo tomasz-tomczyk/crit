@@ -330,7 +330,7 @@ func changedFilesBranch(baseRef string) ([]FileChange, error) {
 	if baseRef == "" {
 		return nil, nil
 	}
-	out, err := runGit(context.Background(), "", "diff", baseRef+"..HEAD", "--name-status", "-z")
+	out, err := runGit(context.Background(), "", "diff", "--name-status", "-z", baseRef+"..HEAD", "--")
 	if err != nil {
 		return nil, fmt.Errorf("git diff %s..HEAD failed: %w", baseRef, err)
 	}
@@ -399,7 +399,7 @@ func CommitLog(baseRef, headRef, dir string) ([]CommitInfo, error) {
 		headRef = "HEAD"
 	}
 	// NUL separates fields and RS separates records, so multi-line bodies parse safely.
-	cmd := exec.Command("git", "log", "--no-show-signature", "--format=%H%x00%h%x00%s%x00%b%x00%an%x00%aI%x1e", baseRef+".."+headRef)
+	cmd := exec.Command("git", "log", "--no-show-signature", "--format=%H%x00%h%x00%s%x00%b%x00%an%x00%aI%x1e", baseRef+".."+headRef, "--")
 	if dir != "" {
 		cmd.Dir = dir
 	}
@@ -519,7 +519,7 @@ func changedFilesOnDefault() ([]FileChange, error) {
 
 func changedFilesOnDefaultInDir(dir string) ([]FileChange, error) {
 	// Staged + unstaged changes vs HEAD
-	cmd := exec.Command("git", "diff", "HEAD", "--name-status", "-z")
+	cmd := exec.Command("git", "diff", "--name-status", "-z", "HEAD", "--")
 	if dir != "" {
 		cmd.Dir = dir
 	}
@@ -566,7 +566,7 @@ func changedFilesFromBase(baseRef string) ([]FileChange, error) {
 // changedFilesFromBaseInDir is like changedFilesFromBase but runs git from the specified directory.
 func changedFilesFromBaseInDir(baseRef, dir string) ([]FileChange, error) {
 	// All changes from base ref to working tree
-	cmd := exec.Command("git", "diff", baseRef, "--name-status", "-z")
+	cmd := exec.Command("git", "diff", "--name-status", "-z", baseRef, "--")
 	if dir != "" {
 		cmd.Dir = dir
 	}
@@ -612,7 +612,7 @@ func initialGitChangesAndScopes(baseRef, dir string) ([]FileChange, []string, bo
 
 	var branch []FileChange
 	if baseRef != "" {
-		out, diffErr := runGit(context.Background(), dir, "diff", baseRef+"..HEAD", "--name-status", "-z")
+		out, diffErr := runGit(context.Background(), dir, "diff", "--name-status", "-z", baseRef+"..HEAD", "--")
 		if diffErr != nil {
 			return nil, nil, true, fmt.Errorf("git diff %s..HEAD failed: %w", baseRef, diffErr)
 		}
@@ -728,7 +728,7 @@ func mergeGitChangeLayers(baseRef, dir string, layers ...[]FileChange) ([]FileCh
 	for _, layer := range layers {
 		for _, change := range layer {
 			if seenPaths[change.Path] || (change.OldPath != "" && seenPaths[change.OldPath]) {
-				out, err := runGit(context.Background(), dir, "diff", baseRef, "--name-status", "-z")
+				out, err := runGit(context.Background(), dir, "diff", "--name-status", "-z", baseRef, "--")
 				if err != nil {
 					return nil, fmt.Errorf("git diff failed: %w", err)
 				}
@@ -1082,7 +1082,7 @@ func remoteBranchTipsSapling(repoRoot, defaultBranch string) ([]BranchEntry, err
 // and Path set to the new path.
 // Untracked working-tree files are NOT included — this is a pure git-history range.
 func ChangedFilesBetweenSHAs(baseSHA, headSHA, dir string) ([]FileChange, error) {
-	cmd := exec.Command("git", "diff", "--name-status", "-z", "-M", baseSHA+".."+headSHA)
+	cmd := exec.Command("git", "diff", "--name-status", "-z", "-M", baseSHA+".."+headSHA, "--")
 	if dir != "" {
 		cmd.Dir = dir
 	}
@@ -1507,6 +1507,7 @@ func DiffNumstatBetweenSHAs(baseSHA, headSHA, dir string) (map[string]NumstatEnt
 
 func runDiffNumstat(dir string, refs ...string) (map[string]NumstatEntry, error) {
 	args := append([]string{"-c", "diff.external=", "diff", "--no-ext-diff", "--numstat", "-z"}, refs...)
+	args = append(args, "--")
 	cmd := exec.Command("git", args...)
 	cmd.Env = stripExternalDiffEnv()
 	if dir != "" {

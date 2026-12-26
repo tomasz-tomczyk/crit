@@ -2198,3 +2198,73 @@ func keysOf(m map[string]string) []string {
 	sort.Strings(keys)
 	return keys
 }
+
+// A branch or ref whose name also exists as a path (for example branch "docs"
+// alongside a "docs/" directory, or a file named "HEAD") makes git reject
+// `git diff <ref>` as ambiguous unless "--" terminates the revision list.
+func TestGitDiff_RefMatchesPathName(t *testing.T) {
+	t.Run("branch matches directory name", func(t *testing.T) {
+		dir := testutil.InitTestRepo(t)
+		testutil.WriteFile(t, filepath.Join(dir, "docs", "guide.md"), "v1\n")
+		testutil.Git(t, dir, "add", ".")
+		testutil.Git(t, dir, "commit", "-m", "add docs dir")
+		testutil.Git(t, dir, "branch", "docs")
+
+		// Commit a change and also edit the same file in the working tree so
+		// initialGitChangesAndScopes hits mergeGitChangeLayers's fallback diff.
+		testutil.WriteFile(t, filepath.Join(dir, "docs", "guide.md"), "v1\nv2\n")
+		testutil.Git(t, dir, "add", ".")
+		testutil.Git(t, dir, "commit", "-m", "update guide")
+		testutil.WriteFile(t, filepath.Join(dir, "docs", "guide.md"), "v1\nv2\nv3\n")
+
+		changes, err := changedFilesFromBaseInDir("docs", dir)
+		if err != nil {
+			t.Fatalf("changedFilesFromBaseInDir(docs): %v", err)
+		}
+		if len(changes) != 1 || changes[0].Path != "docs/guide.md" {
+			t.Fatalf("changedFilesFromBaseInDir = %+v, want docs/guide.md", changes)
+		}
+
+		merged, _, ok, err := initialGitChangesAndScopes("docs", dir)
+		if err != nil || !ok {
+			t.Fatalf("initialGitChangesAndScopes(docs) = (ok=%v, err=%v)", ok, err)
+		}
+		if len(merged) != 1 || merged[0].Path != "docs/guide.md" {
+			t.Fatalf("initialGitChangesAndScopes = %+v, want docs/guide.md", merged)
+		}
+
+		stats, err := DiffNumstatDir("docs", dir)
+		if err != nil {
+			t.Fatalf("DiffNumstatDir(docs): %v", err)
+		}
+		if stats["docs/guide.md"].Additions != 2 {
+			t.Fatalf("DiffNumstatDir = %+v, want 2 additions", stats)
+		}
+
+		between, err := DiffNumstatBetweenSHAs("docs", "HEAD", dir)
+		if err != nil {
+			t.Fatalf("DiffNumstatBetweenSHAs(docs, HEAD): %v", err)
+		}
+		if between["docs/guide.md"].Additions != 1 {
+			t.Fatalf("DiffNumstatBetweenSHAs = %+v, want 1 addition", between)
+		}
+	})
+
+	t.Run("file named HEAD preserves staged changes", func(t *testing.T) {
+		dir := testutil.InitTestRepo(t)
+		testutil.WriteFile(t, filepath.Join(dir, "HEAD"), "literal file\n")
+		testutil.Git(t, dir, "add", "HEAD")
+		testutil.Git(t, dir, "commit", "-m", "add HEAD file")
+
+		testutil.WriteFile(t, filepath.Join(dir, "staged.txt"), "staged\n")
+		testutil.Git(t, dir, "add", "staged.txt")
+
+		changes, err := changedFilesOnDefaultInDir(dir)
+		if err != nil {
+			t.Fatalf("changedFilesOnDefaultInDir: %v", err)
+		}
+		if len(changes) != 1 || changes[0].Path != "staged.txt" || changes[0].Status != "added" {
+			t.Fatalf("changedFilesOnDefaultInDir = %+v, want added staged.txt", changes)
+		}
+	})
+}
