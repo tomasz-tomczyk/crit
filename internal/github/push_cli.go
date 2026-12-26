@@ -495,7 +495,7 @@ func pushEditedBodies(ctx pushContext) (int, bool) {
 	succeeded := make([]GhEditForPush, 0, len(edits))
 	authFailed := false
 	for _, e := range edits {
-		if err := PatchGHComment(e.GitHubID, e.Body); err != nil {
+		if err := patchGHComment(ctx.id, e.GitHubID, e.Body); err != nil {
 			fmt.Fprintf(os.Stderr, "Warning: failed to edit comment %d: %v\n", e.GitHubID, err)
 			if errors.Is(err, ErrGHAuthFailed) {
 				authFailed = true
@@ -528,7 +528,7 @@ func pushDeletedComments(ctx pushContext) (int, bool, bool) {
 	failed := false
 	authFailed := false
 	for _, id := range pending {
-		status, err := DeleteGHComment(id)
+		status, err := deleteGHComment(ctx.id, id)
 		switch {
 		case err != nil && errors.Is(err, ErrGHAuthFailed):
 			fmt.Fprintf(os.Stderr, "Warning: failed to delete comment %d: %v\n", id, err)

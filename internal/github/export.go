@@ -68,11 +68,11 @@ func CollectDeletesForPush(cj CritJSON) []int64 {
 }
 
 func PatchGHComment(id int64, body string) error {
-	return patchGHComment(id, body)
+	return patchGHComment(forge.ChangeID{}, id, body)
 }
 
 func DeleteGHComment(id int64) (int, error) {
-	return deleteGHComment(id)
+	return deleteGHComment(forge.ChangeID{}, id)
 }
 
 func UpdateCritJSONWithEditedBodies(critPath string, edits []GhEditForPush) error {

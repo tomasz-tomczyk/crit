@@ -70,12 +70,12 @@ func fetchPRViewedState(id forge.ChangeID) (prViewedState, error) {
 	state := prViewedState{files: make(map[string]string)}
 	cursor := ""
 	for {
-		args := []string{"api", "graphql",
-			"-f", "owner=" + owner,
-			"-f", "name=" + name,
+		args := ghAPIArgs(id, "graphql",
+			"-f", "owner="+owner,
+			"-f", "name="+name,
 			"-F", fmt.Sprintf("pr=%d", id.Number),
-			"-f", "query=" + query,
-		}
+			"-f", "query="+query,
+		)
 		if cursor != "" {
 			args = append(args, "-f", "after="+cursor)
 		}
@@ -113,10 +113,10 @@ func compareChangedFiles(id forge.ChangeID, from, to string) (paths map[string]s
 	if err != nil {
 		return nil, false
 	}
-	out, err := exec.Command("gh", "api",
+	out, err := exec.Command("gh", ghAPIArgs(id,
 		fmt.Sprintf("repos/%s/%s/compare/%s...%s", owner, name, from, to),
 		"--jq", `{status, files: [.files[]? | {filename, previous_filename}]}`,
-	).Output()
+	)...).Output()
 	if err != nil {
 		return nil, false
 	}
@@ -306,11 +306,11 @@ func viewedMutation(mutation string, n int) string {
 // runViewedMutation applies mutation to paths in batches and returns how many
 // GitHub accepted. It stops at the first failed batch; the next push plans
 // from GitHub's state, so it retries whatever did not land.
-func runViewedMutation(mutation, nodeID string, paths []string) (int, error) {
+func runViewedMutation(id forge.ChangeID, mutation, nodeID string, paths []string) (int, error) {
 	done := 0
 	for start := 0; start < len(paths); start += viewedMutationBatch {
 		batch := paths[start:min(start+viewedMutationBatch, len(paths))]
-		args := []string{"api", "graphql", "-f", "pr=" + nodeID, "-f", "query=" + viewedMutation(mutation, len(batch))}
+		args := ghAPIArgs(id, "graphql", "-f", "pr="+nodeID, "-f", "query="+viewedMutation(mutation, len(batch)))
 		for i, path := range batch {
 			args = append(args, "-f", fmt.Sprintf("p%d=%s", i, path))
 		}
@@ -370,10 +370,10 @@ func pushViewedFiles(ctx pushContext) error {
 		return err
 	}
 	plan := buildViewedPushPlan(ctx.id, ctx.cj, remote)
-	marked, markErr := runViewedMutation("markFileAsViewed", remote.nodeID, plan.mark)
+	marked, markErr := runViewedMutation(ctx.id, "markFileAsViewed", remote.nodeID, plan.mark)
 	unmarked, unmarkErr := 0, error(nil)
 	if markErr == nil {
-		unmarked, unmarkErr = runViewedMutation("unmarkFileAsViewed", remote.nodeID, plan.unmark)
+		unmarked, unmarkErr = runViewedMutation(ctx.id, "unmarkFileAsViewed", remote.nodeID, plan.unmark)
 	}
 	if len(plan.mark)+len(plan.unmark)+len(plan.stale) == 0 {
 		fmt.Println(describeViewedPlan(plan))

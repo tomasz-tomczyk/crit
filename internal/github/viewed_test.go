@@ -197,18 +197,21 @@ func TestRunViewedMutation_Batches(t *testing.T) {
 	for i := range paths {
 		paths[i] = "f.go"
 	}
-	if _, err := runViewedMutation("markFileAsViewed", "PR_1", paths); err != nil {
+	if _, err := runViewedMutation(forge.ChangeID{Number: 7, Project: "acme/widget", Host: "github.example.com"}, "markFileAsViewed", "PR_1", paths); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(log)
 	if n := strings.Count(strings.TrimSpace(string(data)), "\n") + 1; n != 2 {
 		t.Fatalf("got %d requests, want 2:\n%s", n, data)
 	}
+	if !strings.Contains(string(data), "--hostname github.example.com") {
+		t.Fatalf("expected --hostname for enterprise host, got:\n%s", data)
+	}
 }
 
 func TestRunViewedMutation_CountsPartialFailure(t *testing.T) {
 	installViewedFakeGH(t, `echo '{"data":{"m0":{"clientMutationId":null},"m1":null}}'; exit 1`)
-	done, err := runViewedMutation("markFileAsViewed", "PR_1", []string{"a.go", "b.go"})
+	done, err := runViewedMutation(forge.ChangeID{}, "markFileAsViewed", "PR_1", []string{"a.go", "b.go"})
 	if err == nil || done != 1 {
 		t.Fatalf("done = %d, err = %v", done, err)
 	}
