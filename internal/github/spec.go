@@ -87,15 +87,25 @@ func prCacheKey(id forge.ChangeID) string {
 	return strconv.Itoa(id.Number)
 }
 
-// ghAPIArgs builds a `gh api` argument list. When id.Project is set, pins with
-// -R so {owner}/{repo} placeholders (and GraphQL via explicit owner/name) resolve
-// against the URL-qualified repo rather than the current checkout (#870 class).
+// ghAPIArgs builds a `gh api` argument list for id. Unlike `gh pr`, `gh api`
+// does not accept `-R`, so when id.Project is set we substitute
+// `{owner}/{repo}` directly in the endpoint path instead of relying on the
+// current checkout's remote (#870 class). For non-github.com hosts (GitHub
+// Enterprise), `--hostname <host>` is appended so REST and GraphQL requests
+// target the right host.
 func ghAPIArgs(id forge.ChangeID, endpointAndFlags ...string) []string {
-	args := []string{"api"}
-	if repo := prRepoRef(id); repo != "" {
-		args = append(args, "-R", repo)
+	args := make([]string, 0, len(endpointAndFlags)+3)
+	args = append(args, "api")
+	for i, a := range endpointAndFlags {
+		if i == 0 && id.Project != "" {
+			a = strings.Replace(a, "{owner}/{repo}", id.Project, 1)
+		}
+		args = append(args, a)
 	}
-	return append(args, endpointAndFlags...)
+	if id.Host != "" && !strings.EqualFold(id.Host, "github.com") {
+		args = append(args, "--hostname", id.Host)
+	}
+	return args
 }
 
 // resolveRepoOwnerName returns owner/name for GraphQL. URL-qualified ChangeIDs

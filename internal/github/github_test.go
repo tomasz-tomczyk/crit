@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tomasz-tomczyk/crit/internal/forge"
 	"github.com/tomasz-tomczyk/crit/internal/review"
 	"github.com/tomasz-tomczyk/crit/internal/session"
 	"github.com/tomasz-tomczyk/crit/internal/testutil"
@@ -3257,7 +3258,7 @@ func TestDeleteGHComment_StatusHandling(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			installFakeGHForDelete(t, tc.statusLine, tc.exitNonZero)
-			status, err := deleteGHComment(42)
+			status, err := deleteGHComment(forge.ChangeID{}, 42)
 			if status != tc.wantStatus {
 				t.Errorf("status = %d, want %d", status, tc.wantStatus)
 			}
@@ -3265,6 +3266,45 @@ func TestDeleteGHComment_StatusHandling(t *testing.T) {
 				t.Errorf("err = %v, wantErr = %v", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestPatchAndDeleteGHComment_CrossRepoArgs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake-gh shim is a POSIX shell script; not portable to Windows")
+	}
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "args.log")
+	t.Setenv("FAKE_GH_LOG", logPath)
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$FAKE_GH_LOG\"\nprintf 'HTTP/2 204\\n\\n'\n"
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0755); err != nil {
+		t.Fatalf("write fake gh: %v", err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	id := forge.ChangeID{Number: 9, Project: "acme/app", Host: "github.example.com"}
+	if err := patchGHComment(id, 101, "updated"); err != nil {
+		t.Fatalf("patchGHComment: %v", err)
+	}
+	if status, err := deleteGHComment(id, 102); err != nil || status != 204 {
+		t.Fatalf("deleteGHComment: status=%d err=%v", status, err)
+	}
+
+	raw, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("read log: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("got %d invocations, want 2: %q", len(lines), string(raw))
+	}
+	wantPatch := "api repos/acme/app/pulls/comments/101 --method PATCH --input - --hostname github.example.com"
+	if lines[0] != wantPatch {
+		t.Errorf("patch args = %q, want %q", lines[0], wantPatch)
+	}
+	wantDelete := "api repos/acme/app/pulls/comments/102 --method DELETE --include --hostname github.example.com"
+	if lines[1] != wantDelete {
+		t.Errorf("delete args = %q, want %q", lines[1], wantDelete)
 	}
 }
 

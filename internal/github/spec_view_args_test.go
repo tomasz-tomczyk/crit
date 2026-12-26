@@ -51,12 +51,49 @@ func TestPRCacheKey_IncludesEnterpriseHost(t *testing.T) {
 }
 
 func TestGHAPIArgs(t *testing.T) {
-	bare := ghAPIArgs(forge.ChangeID{Number: 5}, "repos/{owner}/{repo}/pulls/5/comments")
-	if !reflect.DeepEqual(bare, []string{"api", "repos/{owner}/{repo}/pulls/5/comments"}) {
-		t.Fatalf("bare = %#v", bare)
+	cases := []struct {
+		name string
+		id   forge.ChangeID
+		args []string
+		want []string
+	}{
+		{
+			name: "bare number keeps placeholders",
+			id:   forge.ChangeID{Number: 5},
+			args: []string{"repos/{owner}/{repo}/pulls/5/comments", "--paginate"},
+			want: []string{"api", "repos/{owner}/{repo}/pulls/5/comments", "--paginate"},
+		},
+		{
+			name: "github.com URL substitutes owner/repo without -R",
+			id:   forge.ChangeID{Number: 5, Project: "acme/widget", Host: "github.com"},
+			args: []string{"repos/{owner}/{repo}/pulls/5/comments", "--paginate"},
+			want: []string{"api", "repos/acme/widget/pulls/5/comments", "--paginate"},
+		},
+		{
+			name: "project without host substitutes owner/repo without -R",
+			id:   forge.ChangeID{Number: 5, Project: "acme/widget"},
+			args: []string{"repos/{owner}/{repo}/pulls/5/comments"},
+			want: []string{"api", "repos/acme/widget/pulls/5/comments"},
+		},
+		{
+			name: "enterprise host substitutes owner/repo and appends --hostname",
+			id:   forge.ChangeID{Number: 9, Project: "acme/app", Host: "github.example.com"},
+			args: []string{"repos/{owner}/{repo}/pulls/9/reviews", "--method", "POST"},
+			want: []string{"api", "repos/acme/app/pulls/9/reviews", "--method", "POST", "--hostname", "github.example.com"},
+		},
+		{
+			name: "graphql on enterprise host appends --hostname",
+			id:   forge.ChangeID{Number: 9, Project: "acme/app", Host: "github.example.com"},
+			args: []string{"graphql", "-f", "owner=acme", "-f", "name=app"},
+			want: []string{"api", "graphql", "-f", "owner=acme", "-f", "name=app", "--hostname", "github.example.com"},
+		},
 	}
-	pinned := ghAPIArgs(forge.ChangeID{Number: 5, Project: "acme/widget"}, "repos/{owner}/{repo}/pulls/5/comments")
-	if !reflect.DeepEqual(pinned, []string{"api", "-R", "acme/widget", "repos/{owner}/{repo}/pulls/5/comments"}) {
-		t.Fatalf("pinned = %#v", pinned)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := ghAPIArgs(c.id, c.args...)
+			if !reflect.DeepEqual(got, c.want) {
+				t.Fatalf("got %#v, want %#v", got, c.want)
+			}
+		})
 	}
 }

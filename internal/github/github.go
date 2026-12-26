@@ -613,7 +613,7 @@ func fetchPRThreadResolved(id forge.ChangeID) (map[int64]bool, error) {
 	resolved := make(map[int64]bool)
 	cursor := ""
 	for {
-		page, nextCursor, err := fetchPRThreadResolvedPage(owner, name, id.Number, cursor)
+		page, nextCursor, err := fetchPRThreadResolvedPage(id, owner, name, cursor)
 		if err != nil {
 			return nil, err
 		}
@@ -654,7 +654,7 @@ type graphqlThreadResp struct {
 // fetchPRThreadResolvedPage fetches one page of review threads and returns
 // (databaseID -> isResolved, nextCursor, error). nextCursor is "" when no
 // more pages are available.
-func fetchPRThreadResolvedPage(owner, name string, prNumber int, cursor string) (map[int64]bool, string, error) {
+func fetchPRThreadResolvedPage(id forge.ChangeID, owner, name, cursor string) (map[int64]bool, string, error) {
 	const query = `query($owner:String!,$name:String!,$pr:Int!,$after:String){
   repository(owner:$owner, name:$name){
     pullRequest(number:$pr){
@@ -668,12 +668,12 @@ func fetchPRThreadResolvedPage(owner, name string, prNumber int, cursor string) 
     }
   }
 }`
-	args := []string{"api", "graphql",
-		"-f", "owner=" + owner,
-		"-f", "name=" + name,
-		"-F", fmt.Sprintf("pr=%d", prNumber),
-		"-f", "query=" + query,
-	}
+	args := ghAPIArgs(id, "graphql",
+		"-f", "owner="+owner,
+		"-f", "name="+name,
+		"-F", fmt.Sprintf("pr=%d", id.Number),
+		"-f", "query="+query,
+	)
 	if cursor != "" {
 		args = append(args, "-f", "after="+cursor)
 	}
@@ -1079,16 +1079,16 @@ func collectEditedForPush(cj session.CritJSON) []ghEditForPush {
 // patchGHComment edits the body of an existing PR review comment via the
 // GitHub API. Works for both root comments and replies — they share the same
 // /pulls/comments/{id} endpoint.
-func patchGHComment(ghID int64, body string) error {
+func patchGHComment(id forge.ChangeID, ghID int64, body string) error {
 	payload, err := json.Marshal(map[string]any{"body": body})
 	if err != nil {
 		return fmt.Errorf("marshal patch: %w", err)
 	}
-	cmd := exec.Command("gh", "api",
+	cmd := exec.Command("gh", ghAPIArgs(id,
 		fmt.Sprintf("repos/{owner}/{repo}/pulls/comments/%d", ghID),
 		"--method", "PATCH",
 		"--input", "-",
-	)
+	)...)
 	cmd.Stdin = bytes.NewReader(payload)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
@@ -1449,15 +1449,15 @@ func collectDeletesForPush(cj session.CritJSON) []int64 {
 // gone). 403 means the authenticated user is not the author and GitHub
 // won't let us delete; the caller drops the tombstone anyway because
 // retrying is futile.
-func deleteGHComment(ghID int64) (int, error) {
+func deleteGHComment(id forge.ChangeID, ghID int64) (int, error) {
 	// `gh api --include` writes the response headers (incl. status line) to
 	// stdout so we can extract the status. On non-2xx gh exits non-zero, so
 	// we read CombinedOutput and parse regardless.
-	cmd := exec.Command("gh", "api",
+	cmd := exec.Command("gh", ghAPIArgs(id,
 		fmt.Sprintf("repos/{owner}/{repo}/pulls/comments/%d", ghID),
 		"--method", "DELETE",
 		"--include",
-	)
+	)...)
 	output, runErr := cmd.CombinedOutput()
 	status := parseGHIncludeStatus(output)
 	if status >= 200 && status < 300 {
