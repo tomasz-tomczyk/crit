@@ -3,6 +3,7 @@ package vcs
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -1973,6 +1974,57 @@ func TestFileDiffForCommit_RootCommit(t *testing.T) {
 	}
 	if len(hunks) == 0 {
 		t.Error("expected hunks for root commit diff")
+	}
+}
+
+func TestFileDiffForCommit_SHA256RootCommit(t *testing.T) {
+	dir := t.TempDir()
+	cmd := exec.Command("git", "init", "--object-format=sha256", "-b", "main")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Skipf("git --object-format=sha256 unavailable: %v (%s)", err, strings.TrimSpace(string(out)))
+	}
+	testutil.Git(t, dir, "config", "user.name", "Test User")
+	testutil.Git(t, dir, "config", "user.email", "test@example.com")
+	testutil.Git(t, dir, "config", "commit.gpgsign", "false")
+	testutil.WriteFile(t, filepath.Join(dir, "README.md"), "# SHA-256\nhello\n")
+	testutil.WriteFile(t, filepath.Join(dir, "app", "[id]", "page.tsx"), "export default 1;\n")
+	testutil.Git(t, dir, "add", ".")
+	testutil.Git(t, dir, "commit", "-m", "initial")
+
+	sha := testutil.Git(t, dir, "rev-parse", "HEAD")
+	if len(sha) != 64 {
+		t.Fatalf("expected 64-char SHA-256 commit hash, got %q", sha)
+	}
+
+	for _, tc := range []struct {
+		name      string
+		path      string
+		ref       string
+		ignoreWS  bool
+		wantLines int
+	}{
+		{"full sha root file", "README.md", sha, false, 2},
+		{"short sha nested bracket path", "app/[id]/page.tsx", sha[:12], true, 1},
+		{"absent file", "missing.txt", sha, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hunks, err := FileDiffForCommit(tc.path, tc.ref, dir, tc.ignoreWS)
+			if err != nil {
+				t.Fatalf("FileDiffForCommit(%q, %q): %v", tc.path, tc.ref, err)
+			}
+			gotLines := 0
+			for _, h := range hunks {
+				gotLines += len(h.Lines)
+			}
+			if gotLines != tc.wantLines {
+				t.Fatalf("got %d diff lines, want %d (hunks=%+v)", gotLines, tc.wantLines, hunks)
+			}
+		})
+	}
+
+	if _, err := FileDiffForCommit("README.md", strings.Repeat("0", 64), dir, false); err == nil {
+		t.Error("expected error for unknown SHA-256 commit")
 	}
 }
 

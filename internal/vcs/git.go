@@ -475,7 +475,8 @@ func ChangedFilesForCommit(sha, dir string) ([]FileChange, error) {
 
 // FileDiffForCommit returns parsed diff hunks for a file in a single commit.
 // The dir parameter sets the working directory for the git command.
-// For the initial (root) commit, sha^ is undefined so we diff against the empty tree.
+// For the initial (root) commit, sha^ is undefined so we fall back to
+// `git diff-tree --root -p`, which works in both SHA-1 and SHA-256 repositories.
 // When ignoreWhitespace is true, whitespace-only changes collapse to context ("-w").
 func FileDiffForCommit(path, sha, dir string, ignoreWhitespace bool) ([]DiffHunk, error) {
 	cmd := exec.Command("git", append(diffBaseArgs(ignoreWhitespace), sha+"^.."+sha, "--", path)...)
@@ -490,9 +491,8 @@ func FileDiffForCommit(path, sha, dir string, ignoreWhitespace bool) ([]DiffHunk
 		case errors.As(err, &exitErr) && exitErr.ExitCode() == 1:
 			// git diff exits 1 when there are differences — not an error
 		case errors.As(err, &exitErr) && exitErr.ExitCode() == 128:
-			// sha^ failed (root commit) — diff against the empty tree
-			emptyTree := "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
-			cmd2 := exec.Command("git", append(diffBaseArgs(ignoreWhitespace), emptyTree+".."+sha, "--", path)...)
+			// sha^ failed (root commit) — diff against the empty tree via diff-tree --root
+			cmd2 := exec.Command("git", rootCommitDiffArgs(sha, path, ignoreWhitespace)...)
 			cmd2.Env = stripExternalDiffEnv()
 			if dir != "" {
 				cmd2.Dir = dir
@@ -511,6 +511,17 @@ func FileDiffForCommit(path, sha, dir string, ignoreWhitespace bool) ([]DiffHunk
 		}
 	}
 	return ParseUnifiedDiff(string(out)), nil
+}
+
+func rootCommitDiffArgs(sha, path string, ignoreWhitespace bool) []string {
+	args := []string{
+		"--literal-pathspecs", "-c", "diff.external=",
+		"diff-tree", "--no-commit-id", "--root", "-r", "-p", "--no-color", "--no-ext-diff",
+	}
+	if ignoreWhitespace {
+		args = append(args, "-w")
+	}
+	return append(args, sha, "--", path)
 }
 
 func changedFilesOnDefault() ([]FileChange, error) {
