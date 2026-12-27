@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -135,6 +137,34 @@ func TestJJVCS_ChangedFilesAndDiffFromBase(t *testing.T) {
 	if len(hunks) == 0 {
 		t.Fatal("expected diff hunks for app.txt")
 	}
+}
+
+// jj reports a new file that resembles a file changed in the same diff as a
+// copy ("C {source.txt => copy.txt}"), not as an addition.
+func TestJJVCS_ChangedFilesListsCopies(t *testing.T) {
+	dir := initTestJJRepoWithLocalMain(t)
+	content := strings.Repeat("a line both files share\n", 20)
+	if err := os.WriteFile(filepath.Join(dir, "source.txt"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runJJWithUser(t, dir, "commit", "-m", "add source")
+	base := runJJ(t, dir, "log", "-r", "@-", "--no-graph", "-T", "commit_id")
+	if err := os.WriteFile(filepath.Join(dir, "source.txt"), []byte(content+"change\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "copy.txt"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	changes, err := (&JJVCS{}).ChangedFilesFromBaseInDir(base, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.SortFunc(changes, func(a, b FileChange) int { return strings.Compare(a.Path, b.Path) })
+	assertFileChangesEqual(t, changes, []FileChange{
+		{Path: "copy.txt", Status: "added"},
+		{Path: "source.txt", Status: "modified"},
+	})
 }
 
 func TestJJVCS_ReadFileAtSHA(t *testing.T) {

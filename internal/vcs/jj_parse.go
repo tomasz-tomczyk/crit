@@ -9,6 +9,7 @@ import (
 var jjSummaryStatusMap = map[byte]string{
 	'M': "modified",
 	'A': "added",
+	'C': "added", // a copy adds the new file; jj lists a changed source as its own M line
 	'D': "deleted",
 	'R': "renamed",
 }
@@ -35,6 +36,8 @@ func parseJJDiffSummary(output string) []FileChange {
 		var oldPath string
 		if status == "renamed" {
 			oldPath, path = parseJJRenamePaths(path)
+		} else if line[0] == 'C' {
+			_, path = parseJJRenamePaths(path)
 		}
 		if path == "" {
 			continue
