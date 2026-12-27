@@ -57,17 +57,19 @@ type pushBuckets struct {
 // Rules, evaluated per comment in order:
 //
 //  1. Resolved comments are excluded entirely.
-//  2. DiffScope == "full_stack"  -> FullStack
-//  3. inRangeMode && HeadSHA == ""                       -> Unmapped (no anchor)
-//  4. inRangeMode && currentHeadSHA != "" &&
+//  2. File-level comments (Scope == "file", stored with EndLine 0) have no
+//     line to anchor, and the GitHub review API cannot post them -> Unmapped
+//  3. DiffScope == "full_stack"  -> FullStack
+//  4. inRangeMode && HeadSHA == ""                       -> Unmapped (no anchor)
+//  5. inRangeMode && currentHeadSHA != "" &&
 //     HeadSHA != currentHeadSHA                          -> Unmapped (stale)
-//  5. !inRangeMode && DiffScope != ""                    -> FullStack
+//  6. !inRangeMode && DiffScope != ""                    -> FullStack
 //     (working-tree push only includes legacy comments;
 //     a full_stack DiffScope is impossible here because
-//     rule 2 caught it, leaving only "layer" — but layer
+//     rule 3 caught it, leaving only "layer" — but layer
 //     authored in range mode shouldn't be posted from
 //     working-tree mode either, so it falls to FullStack)
-//  6. Otherwise                                          -> Postable
+//  7. Otherwise                                          -> Postable
 //
 // Output is sorted by Path then EndLine for deterministic display.
 //
@@ -95,6 +97,18 @@ func bucketCommentsForPush(cj CritJSON, currentHeadSHA string, inRangeMode bool)
 			}
 			if c.DOMAnchor != nil {
 				continue // live pins are local-only; never post to GitHub
+			}
+			if c.Scope == "file" {
+				// A comment on a whole file has no line. The GitHub review API
+				// has no file-level entry, so keep it local and export it like
+				// any other comment without an anchor (matches GitLab push).
+				buckets.Unmapped = append(buckets.Unmapped, scopedComment{
+					Path:    path,
+					Comment: c,
+					Reason:  bucketReasonNoAnchor,
+					Detail:  "file-level comment has no line",
+				})
+				continue
 			}
 			sc := scopedComment{Path: path, Comment: c}
 			classifyComment(&sc, currentHeadSHA, inRangeMode)
@@ -196,6 +210,9 @@ func writeOrphanComment(sb *strings.Builder, sc scopedComment) {
 func commentLocator(sc scopedComment) string {
 	if sc.Path == "" {
 		return "(review)"
+	}
+	if sc.Comment.EndLine <= 0 {
+		return sc.Path // file-level comment: no line to show
 	}
 	if sc.Comment.StartLine == sc.Comment.EndLine || sc.Comment.StartLine == 0 {
 		return fmt.Sprintf("%s:%d", sc.Path, sc.Comment.EndLine)
