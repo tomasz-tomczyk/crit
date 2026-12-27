@@ -18,9 +18,10 @@ import (
 type bucketReason string
 
 const (
-	bucketReasonFullStack bucketReason = "full-stack scope"
-	bucketReasonNoAnchor  bucketReason = "no anchor"
-	bucketReasonStale     bucketReason = "stale head"
+	bucketReasonFullStack   bucketReason = "full-stack scope"
+	bucketReasonNoAnchor    bucketReason = "no anchor"
+	bucketReasonStale       bucketReason = "stale head"
+	bucketReasonOutsideDiff bucketReason = "outside PR diff"
 )
 
 // scopedComment pairs a session.Comment with its file path and (when bucketed off the
@@ -38,12 +39,14 @@ type scopedComment struct {
 // outcomes a `crit push` can produce: comments that go to GitHub (Postable),
 // comments that stay local because they're full-stack scope (FullStack),
 // comments that stay local because their PR-side anchor is missing or stale
-// (Unmapped), and review-level comments which the GitHub inline-comment API
-// has no representation for (ReviewLevel).
+// (Unmapped), comments on unchanged files outside the PR diff (OutsideDiff),
+// and review-level comments which the GitHub inline-comment API has no
+// representation for (ReviewLevel).
 type pushBuckets struct {
 	Postable    []scopedComment
 	FullStack   []scopedComment
 	Unmapped    []scopedComment
+	OutsideDiff []scopedComment // comments on unchanged files — GitHub rejects non-diff inline comments
 	ReviewLevel []scopedComment // review-level (general) comments — not pushable to PR review API
 }
 
@@ -57,17 +60,18 @@ type pushBuckets struct {
 // Rules, evaluated per comment in order:
 //
 //  1. Resolved comments are excluded entirely.
-//  2. DiffScope == "full_stack"  -> FullStack
-//  3. inRangeMode && HeadSHA == ""                       -> Unmapped (no anchor)
-//  4. inRangeMode && currentHeadSHA != "" &&
+//  2. File status == "unchanged"                         -> OutsideDiff
+//  3. DiffScope == "full_stack"                          -> FullStack
+//  4. inRangeMode && HeadSHA == ""                       -> Unmapped (no anchor)
+//  5. inRangeMode && currentHeadSHA != "" &&
 //     HeadSHA != currentHeadSHA                          -> Unmapped (stale)
-//  5. !inRangeMode && DiffScope != ""                    -> FullStack
+//  6. !inRangeMode && DiffScope != ""                    -> FullStack
 //     (working-tree push only includes legacy comments;
 //     a full_stack DiffScope is impossible here because
-//     rule 2 caught it, leaving only "layer" — but layer
+//     rule 3 caught it, leaving only "layer" — but layer
 //     authored in range mode shouldn't be posted from
 //     working-tree mode either, so it falls to FullStack)
-//  6. Otherwise                                          -> Postable
+//  7. Otherwise                                          -> Postable
 //
 // Output is sorted by Path then EndLine for deterministic display.
 //
@@ -97,6 +101,12 @@ func bucketCommentsForPush(cj CritJSON, currentHeadSHA string, inRangeMode bool)
 				continue // live pins are local-only; never post to GitHub
 			}
 			sc := scopedComment{Path: path, Comment: c}
+			if fe.Status == "unchanged" {
+				sc.Reason = bucketReasonOutsideDiff
+				sc.Detail = "unchanged file (outside PR diff)"
+				buckets.OutsideDiff = append(buckets.OutsideDiff, sc)
+				continue
+			}
 			classifyComment(&sc, currentHeadSHA, inRangeMode)
 			switch sc.Reason {
 			case "":
@@ -171,6 +181,12 @@ func renderOrphanMarkdown(prNum int, b pushBuckets) string {
 			writeOrphanComment(&sb, sc)
 		}
 	}
+	if len(b.OutsideDiff) > 0 {
+		fmt.Fprintf(&sb, "## Outside PR diff (%d)\n\n", len(b.OutsideDiff))
+		for _, sc := range b.OutsideDiff {
+			writeOrphanComment(&sb, sc)
+		}
+	}
 	if len(b.ReviewLevel) > 0 {
 		fmt.Fprintf(&sb, "## Review-level (not pushable) (%d)\n\n", len(b.ReviewLevel))
 		for _, sc := range b.ReviewLevel {
@@ -203,8 +219,9 @@ func commentLocator(sc scopedComment) string {
 	return fmt.Sprintf("%s:%d-%d", sc.Path, sc.Comment.StartLine, sc.Comment.EndLine)
 }
 
-// writeOrphanExport writes the markdown for the FullStack + Unmapped buckets
-// to a timestamped file under exportDir. Returns the path it wrote to.
+// writeOrphanExport writes the markdown for the FullStack + Unmapped +
+// OutsideDiff buckets to a timestamped file under exportDir. Returns the path
+// it wrote to.
 //
 // Filename: <prNum>-<UTC ISO8601>.md, e.g. 295-20260428T143015Z.md.
 // exportDir is created with 0o755 if missing.
@@ -224,13 +241,16 @@ func writeOrphanExport(prNum int, b pushBuckets, exportDir string) (string, erro
 // summarizeBuckets returns a one-line, human-readable summary suitable for
 // the dry-run header. e.g.
 // "Push plan for PR #295: 12 postable, 2 full-stack, 1 stale, 3 review-level."
-// The review-level segment is omitted when there are none, to avoid noise on
-// the common path where a review only contains inline comments.
+// The outside-diff and review-level segments are omitted when empty, to avoid
+// noise on the common path where a review only contains inline diff comments.
 func summarizeBuckets(prNum int, b pushBuckets) string {
 	base := fmt.Sprintf("Push plan for PR #%d: %d postable, %d full-stack, %d stale",
 		prNum, len(b.Postable), len(b.FullStack), len(b.Unmapped))
+	if len(b.OutsideDiff) > 0 {
+		base = fmt.Sprintf("%s, %d outside-diff", base, len(b.OutsideDiff))
+	}
 	if len(b.ReviewLevel) > 0 {
-		return fmt.Sprintf("%s, %d review-level.", base, len(b.ReviewLevel))
+		base = fmt.Sprintf("%s, %d review-level", base, len(b.ReviewLevel))
 	}
 	return base + "."
 }
@@ -257,6 +277,13 @@ func detailedDryRun(b pushBuckets) string {
 	if len(b.Unmapped) > 0 {
 		fmt.Fprintf(&sb, "Stale or unanchored (%d):\n", len(b.Unmapped))
 		for _, sc := range b.Unmapped {
+			writeDryRunLine(&sb, sc)
+		}
+		sb.WriteString("\n")
+	}
+	if len(b.OutsideDiff) > 0 {
+		fmt.Fprintf(&sb, "Outside PR diff (not pushable) (%d):\n", len(b.OutsideDiff))
+		for _, sc := range b.OutsideDiff {
 			writeDryRunLine(&sb, sc)
 		}
 		sb.WriteString("\n")

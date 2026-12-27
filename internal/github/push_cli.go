@@ -344,12 +344,16 @@ func RunPushLive(ctx pushContext, b PushBuckets) int { //nolint:gocyclo // CLI p
 		return 1
 	}
 
+	if len(b.OutsideDiff) > 0 {
+		fmt.Fprintf(os.Stderr, "Warning: skipping %d comment(s) on unchanged files outside the PR diff (GitHub rejects non-diff inline comments).\n", len(b.OutsideDiff))
+	}
+
 	reviewed := !postFailed && pushPostsReview(ctx, b)
 	verdict := ""
 	if reviewed && pushHasVerdictOrBody(ctx) {
 		verdict = "Submitted " + reviewAction(ctx)
 	}
-	printPushSummary(verdict, posted, patched, deleted, len(b.FullStack)+len(b.Unmapped), exportPath)
+	printPushSummary(verdict, posted, patched, deleted, len(b.FullStack)+len(b.Unmapped)+len(b.OutsideDiff), exportPath)
 
 	// With --commit the review is the point of the push: a rejected review
 	// (e.g. GitHub's 422 for a commit_id outside the PR) must fail CI even
@@ -387,11 +391,11 @@ func reviewAction(ctx pushContext) string {
 	return "review message"
 }
 
-// writePushOrphanExport writes the off-PR (full-stack + unmapped) bucket
-// to a side file when needed. Split out of runPushLive purely to keep
+// writePushOrphanExport writes the off-PR (full-stack + unmapped + outside-diff)
+// buckets to a side file when needed. Split out of runPushLive purely to keep
 // cyclomatic complexity inside Go Report Card limits.
 func writePushOrphanExport(ctx pushContext, b PushBuckets) string {
-	if len(b.FullStack)+len(b.Unmapped) == 0 {
+	if len(b.FullStack)+len(b.Unmapped)+len(b.OutsideDiff) == 0 {
 		return ""
 	}
 	dir, err := ExportsDir()
