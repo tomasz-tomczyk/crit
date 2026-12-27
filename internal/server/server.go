@@ -238,6 +238,10 @@ func NewServer(session *Session, frontendFS embed.FS, shareURL string, proxyAuth
 	mux.HandleFunc("/api/file/comments", s.withReady(s.handleFileComments))
 	mux.HandleFunc("/api/comment/", s.withReady(s.handleCommentByID))
 
+	// Read-only repository browsing endpoints (git/VCS mode)
+	mux.HandleFunc("/api/repo/files", s.withReady(s.handleRepoFiles))
+	mux.HandleFunc("/api/repo/file", s.withReady(s.handleRepoFile))
+
 	// Attachment upload (POST) and serving (GET /api/attachments/{filename}).
 	// The trailing slash form ServeMux uses means the bare /api/attachments
 	// path is matched by the same handler; we route on method + presence of

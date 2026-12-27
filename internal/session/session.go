@@ -388,7 +388,7 @@ func (fe *FileEntry) ensureLoaded(s *Session, repoRoot, baseRef string, v vcs.VC
 
 			if fe.Status == "added" || fe.Status == "untracked" {
 				hunks = vcs.FileDiffUnifiedNewFile(content)
-			} else {
+			} else if fe.Status != "unchanged" {
 				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 				defer cancel()
 				hunks = fe.diffHunks(ctx, repoRoot, baseRef, v)
@@ -2262,8 +2262,11 @@ func (s *Session) EnsureFileEntry(path string) bool {
 		return false
 	}
 
-	absPath := filepath.Join(repoRoot, path)
-	data, err := os.ReadFile(absPath)
+	resolvedAbs, cleanPath, err := ValidateRepoPath(repoRoot, path)
+	if err != nil {
+		return false
+	}
+	data, err := os.ReadFile(resolvedAbs)
 	if err != nil {
 		return false
 	}
@@ -2272,27 +2275,31 @@ func (s *Session) EnsureFileEntry(path string) bool {
 	// (avoids running full ChangedFiles which diffs ALL files).
 	status := "modified"
 	if v != nil {
-		status = v.FileStatusInRepo(path, baseRef, repoRoot)
+		status = v.FileStatusInRepo(cleanPath, baseRef, repoRoot)
 	}
 
 	fe := &FileEntry{
-		Path:      path,
-		AbsPath:   absPath,
+		Path:      cleanPath,
+		AbsPath:   resolvedAbs,
 		Status:    status,
-		FileType:  detectFileType(s.languages, path),
+		FileType:  detectFileType(s.languages, cleanPath),
 		Content:   string(data),
 		FileHash:  fileHash(data),
 		Comments:  []Comment{},
-		Generated: vcs.IsGenerated(path, s.generatedRules),
+		Generated: vcs.IsGenerated(cleanPath, s.generatedRules),
 	}
 
 	// Generate diff hunks
 	if status == "added" || status == "untracked" {
 		fe.DiffHunks = vcs.FileDiffUnifiedNewFile(fe.Content)
-	} else if status != "deleted" && v != nil {
-		if hunks, err := v.FileDiffUnified(path, baseRef, repoRoot, false); err == nil {
+	} else if status != "deleted" && status != "" && v != nil {
+		if hunks, err := v.FileDiffUnified(cleanPath, baseRef, repoRoot, false); err == nil {
 			fe.DiffHunks = hunks
 		}
+	}
+	// A tracked file with no diff against baseRef is unchanged (outside the diff).
+	if v != nil && (status == "" || (status == "modified" && len(fe.DiffHunks) == 0)) {
+		fe.Status = "unchanged"
 	}
 
 	s.mu.Lock()
@@ -3059,6 +3066,23 @@ func (s *Session) applyOrphanedCritFile(path string, cf CritJSONFile, byPath, by
 		f.Comments = mergeCommentSlices(f.Comments, comments)
 		defaultEmptyCommentScopes(f.Comments)
 		return
+	}
+	if cf.Status == "unchanged" && s.RepoRoot != "" {
+		if resolved, _, err := ValidateRepoPath(s.RepoRoot, path); err == nil {
+			fe := &FileEntry{
+				Path:      path,
+				AbsPath:   resolved,
+				Status:    "unchanged",
+				FileType:  detectFileType(s.languages, path),
+				FileHash:  cf.FileHash,
+				Comments:  comments,
+				Lazy:      true,
+				Generated: vcs.IsGenerated(path, s.generatedRules),
+			}
+			defaultEmptyCommentScopes(fe.Comments)
+			s.Files = append(s.Files, fe)
+			return
+		}
 	}
 	fe := &FileEntry{
 		Path:     path,
