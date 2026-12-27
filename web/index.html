@@ -178,6 +178,10 @@
       <span class="file-tree-title">Files</span>
       <span class="file-tree-stats" id="fileTreeStats"></span>
     </div>
+    <div class="file-tree-mode-toggle" id="fileTreeModeToggle" role="radiogroup" aria-label="File tree scope" style="display:none">
+      <button type="button" class="toggle-btn active" data-tree-mode="changed" role="radio" aria-checked="true" tabindex="0">Changed</button>
+      <button type="button" class="toggle-btn" data-tree-mode="all" role="radio" aria-checked="false" tabindex="-1">All files</button>
+    </div>
     <div class="commit-picker" id="commitDropdown" style="display:none">
       <button class="commit-picker-btn" id="commitDropdownBtn">
         <span class="commit-picker-prefix">commits</span>
@@ -391,6 +395,21 @@
   </div>
   <div class="diagram-overlay-viewport" id="diagramOverlayViewport">
     <div class="diagram-overlay-canvas" id="diagramOverlayCanvas"></div>
+  </div>
+</div>
+
+<div class="quick-open-overlay" id="quickOpenOverlay" role="dialog" aria-modal="true" aria-label="Quick open file" hidden>
+  <div class="quick-open-modal">
+    <div class="quick-open-input-wrap">
+      <input type="text" class="quick-open-input" id="quickOpenInput" placeholder="Jump to tracked file…" autocomplete="off" spellcheck="false" aria-label="Search tracked repository files" aria-controls="quickOpenList">
+      <kbd class="quick-open-hint">Esc</kbd>
+    </div>
+    <div class="quick-open-list" id="quickOpenList" role="listbox" aria-label="Matching files"></div>
+    <div class="quick-open-footer">
+      <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
+      <span><kbd>Enter</kbd> open</span>
+      <span class="quick-open-count" id="quickOpenCount"></span>
+    </div>
   </div>
 </div>
 
@@ -610,6 +629,8 @@
       var pd = document.createElement('script'); pd.src = 'crit-pierre-dom.js'; pd.async = false; document.body.appendChild(pd);
       // Comment button above a mouse selection (window.crit.selectionToolbar). Must load before app.js.
       var st = document.createElement('script'); st.src = 'crit-selection-toolbar.js'; st.async = false; document.body.appendChild(st);
+      // Tracked repo file tree + fuzzy quick-open helpers (window.crit.repoBrowse). Must load before app.js.
+      var rb = document.createElement('script'); rb.src = 'crit-repo-browse.js'; rb.async = false; document.body.appendChild(rb);
       var a = document.createElement('script'); a.src = 'app.js'; a.async = false; document.body.appendChild(a);
     }
   })();
