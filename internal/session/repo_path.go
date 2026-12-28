@@ -30,9 +30,15 @@ var (
 	ErrNotRegularFile = errors.New("path is not a regular file")
 )
 
+func isVCSMetadataPath(slashRel string) bool {
+	return slashRel == ".git" || strings.HasPrefix(slashRel, ".git/") ||
+		slashRel == ".jj" || strings.HasPrefix(slashRel, ".jj/") ||
+		slashRel == ".sl" || strings.HasPrefix(slashRel, ".sl/")
+}
+
 // ValidateRepoPath validates that relPath is a clean, repo-relative path that
 // resolves (after symlink resolution) to a regular file strictly inside
-// repoRoot, and does not point into VCS metadata directories (.git).
+// repoRoot, and does not point into VCS metadata directories (.git, .jj, .sl).
 //
 // Returns the symlink-resolved absolute path and the normalized slash-separated
 // relative path.
@@ -60,7 +66,7 @@ func ValidateRepoPath(repoRoot, relPath string) (resolvedAbs string, cleanRel st
 	if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") || strings.HasPrefix(cleaned, "/") {
 		return "", "", ErrInvalidRepoPath
 	}
-	if cleaned == ".git" || strings.HasPrefix(cleaned, ".git/") {
+	if isVCSMetadataPath(cleaned) {
 		return "", "", ErrInvalidRepoPath
 	}
 
@@ -83,6 +89,10 @@ func ValidateRepoPath(repoRoot, relPath string) (resolvedAbs string, cleanRel st
 	resolved = filepath.Clean(resolved)
 	if !strings.HasPrefix(resolved, rootPrefix) {
 		return "", "", ErrSymlinkEscape
+	}
+	resolvedRel := filepath.ToSlash(strings.TrimPrefix(resolved, rootPrefix))
+	if isVCSMetadataPath(resolvedRel) {
+		return "", "", ErrInvalidRepoPath
 	}
 
 	info, err := os.Stat(resolved)
@@ -122,6 +132,10 @@ func ReadRepoFile(repoRoot, relPath string, maxBytes int64) (RepoFileResult, err
 	if err != nil {
 		return RepoFileResult{}, err
 	}
+	return readValidatedRepoFile(resolved, cleanRel, maxBytes)
+}
+
+func readValidatedRepoFile(resolved, cleanRel string, maxBytes int64) (RepoFileResult, error) {
 
 	info, err := os.Stat(resolved)
 	if err != nil {
@@ -192,9 +206,10 @@ func (s *Session) ListRepoTrackedFiles() ([]string, bool, error) {
 	repoRoot := s.RepoRoot
 	v := s.VCS
 	mode := s.Mode
+	remoteFiles := s.RemoteFiles
 	s.mu.RUnlock()
 
-	if mode != "git" || repoRoot == "" || v == nil {
+	if mode != "git" || repoRoot == "" || v == nil || remoteFiles {
 		return nil, false, nil
 	}
 
@@ -220,6 +235,7 @@ func (s *Session) GetRepoFileSnapshot(relPath string) (map[string]any, error) {
 	repoRoot := s.RepoRoot
 	v := s.VCS
 	langs := s.languages
+	remoteFiles := s.RemoteFiles
 	existing := s.fileByPathLocked(relPath)
 	existingStatus := ""
 	if existing != nil {
@@ -227,12 +243,12 @@ func (s *Session) GetRepoFileSnapshot(relPath string) (map[string]any, error) {
 	}
 	s.mu.RUnlock()
 
-	if repoRoot == "" {
+	if repoRoot == "" || remoteFiles {
 		return nil, ErrInvalidRepoPath
 	}
 
 	// Validate path safety before reading anything.
-	_, cleanRel, err := ValidateRepoPath(repoRoot, relPath)
+	resolved, cleanRel, err := ValidateRepoPath(repoRoot, relPath)
 	if err != nil {
 		return nil, err
 	}
@@ -271,7 +287,7 @@ func (s *Session) GetRepoFileSnapshot(relPath string) (map[string]any, error) {
 		}
 	}
 
-	res, err := ReadRepoFile(repoRoot, cleanRel, MaxRepoFileBytes)
+	res, err := readValidatedRepoFile(resolved, cleanRel, MaxRepoFileBytes)
 	if err != nil {
 		return nil, err
 	}

@@ -33,7 +33,7 @@ func (s *Session) RefreshDiffs() {
 	}
 	snapshots := make([]fileSnapshot, 0, len(s.Files))
 	for _, f := range s.Files {
-		if f.Status == "deleted" || f.Lazy {
+		if f.Status == "deleted" || f.Status == "unchanged" || f.Lazy {
 			continue
 		}
 		snapshots = append(snapshots, fileSnapshot{
@@ -165,6 +165,20 @@ func (s *Session) RefreshFileList() {
 		} else if u.absPath != "" && u.entry.AbsPath == "" {
 			// Phantoms are created without AbsPath; fill it in on reuse.
 			u.entry.AbsPath = u.absPath
+		}
+	}
+	// Preserve commented unchanged files (outside the diff) so refreshing the
+	// changed-files list never drops them or their comments.
+	inBuilt := make(map[string]struct{}, len(built.files))
+	for _, f := range built.files {
+		inBuilt[f.Path] = struct{}{}
+	}
+	for _, f := range s.Files {
+		if f.Status == "unchanged" && len(f.Comments) > 0 {
+			if _, ok := inBuilt[f.Path]; !ok {
+				inBuilt[f.Path] = struct{}{}
+				built.files = append(built.files, f)
+			}
 		}
 	}
 	s.Files = built.files

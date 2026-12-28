@@ -1186,7 +1186,7 @@ func (s *Session) snapshotForScoped() scopedSessionSnapshot {
 				FileType:     f.FileType,
 				Lang:         s.languages.Lang(f.Path),
 				CommentCount: n,
-				Orphaned:     true,
+				Orphaned:     f.Orphaned || f.Status != "unchanged",
 				Generated:    f.Generated,
 			}
 			commentedFiles = append(commentedFiles, row)

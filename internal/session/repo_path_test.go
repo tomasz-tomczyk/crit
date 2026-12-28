@@ -73,6 +73,9 @@ func TestValidateRepoPath_Security(t *testing.T) {
 	if err := os.Symlink(filepath.Join(repo, "sub", "ok.go"), filepath.Join(repo, "internal_link.go")); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Symlink(filepath.Join(repo, ".git", "config"), filepath.Join(repo, "git_config_link.txt")); err != nil {
+		t.Fatal(err)
+	}
 
 	// Valid path
 	resolved, clean, err := ValidateRepoPath(repo, "sub/ok.go")
@@ -105,6 +108,7 @@ func TestValidateRepoPath_Security(t *testing.T) {
 		{"nul byte", "sub/ok.go\x00.txt", ErrInvalidRepoPath},
 		{"git config", ".git/config", ErrInvalidRepoPath},
 		{"git dir", ".git", ErrInvalidRepoPath},
+		{"symlink to git config", "git_config_link.txt", ErrInvalidRepoPath},
 		{"directory", "sub", ErrNotRegularFile},
 		{"escaping symlink", "escape_link.txt", ErrSymlinkEscape},
 	}
@@ -261,5 +265,44 @@ func TestUnchangedFileCommentPersistenceAndReload(t *testing.T) {
 	snap, ok := s2.GetFileSnapshot("unchanged.go")
 	if !ok || snap["content"] == "" {
 		t.Errorf("GetFileSnapshot on restored unchanged.go failed: ok=%v snap=%+v", ok, snap)
+	}
+
+	// RefreshFileList must preserve commented unchanged entries instead of dropping them.
+	s2.RefreshFileList()
+	afterRefresh := s2.fileByPathLocked("unchanged.go")
+	if afterRefresh == nil {
+		t.Fatal("RefreshFileList dropped commented unchanged.go")
+	}
+	if afterRefresh.Orphaned || afterRefresh.Status != "unchanged" || len(afterRefresh.Comments) != 1 {
+		t.Errorf("after RefreshFileList: got status=%q orphaned=%v comments=%d", afterRefresh.Status, afterRefresh.Orphaned, len(afterRefresh.Comments))
+	}
+
+	// GetSessionInfoScoped("all", "") must keep commented unchanged entries live (Orphaned=false).
+	scoped := s2.GetSessionInfoScoped("all", "")
+	var scopedUnchanged *SessionFileInfo
+	for i := range scoped.Files {
+		if scoped.Files[i].Path == "unchanged.go" {
+			scopedUnchanged = &scoped.Files[i]
+			break
+		}
+	}
+	if scopedUnchanged == nil {
+		t.Fatalf("GetSessionInfoScoped(all) missing unchanged.go: %+v", scoped.Files)
+	}
+	if scopedUnchanged.Orphaned || scopedUnchanged.Status != "unchanged" {
+		t.Errorf("GetSessionInfoScoped(all) unchanged.go = %+v, want Orphaned=false Status=unchanged", scopedUnchanged)
+	}
+
+	// ChangeBaseBranch must keep commented unchanged entries live (not orphaned removed phantoms).
+	t.Chdir(repo)
+	if err := s2.ChangeBaseBranch("main"); err != nil {
+		t.Fatalf("ChangeBaseBranch(main): %v", err)
+	}
+	afterBase := s2.fileByPathLocked("unchanged.go")
+	if afterBase == nil {
+		t.Fatal("ChangeBaseBranch dropped commented unchanged.go")
+	}
+	if afterBase.Orphaned || afterBase.Status != "unchanged" || len(afterBase.Comments) != 1 {
+		t.Errorf("after ChangeBaseBranch: got status=%q orphaned=%v comments=%d", afterBase.Status, afterBase.Orphaned, len(afterBase.Comments))
 	}
 }

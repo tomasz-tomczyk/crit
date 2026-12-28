@@ -431,6 +431,8 @@ func (fe *FileEntry) ensureLoadedAtRange(s *Session, focus Focus, repoRoot strin
 
 		var hunks []vcs.DiffHunk
 		switch {
+		case fe.Status == "unchanged":
+			// Unchanged repo files have no diff hunks.
 		case fe.Status == "added" || fe.Status == "untracked":
 			hunks = vcs.FileDiffUnifiedNewFile(content)
 		case v == nil:
@@ -2263,7 +2265,7 @@ func (s *Session) EnsureFileEntry(path string) bool {
 	}
 
 	resolvedAbs, cleanPath, err := ValidateRepoPath(repoRoot, path)
-	if err != nil {
+	if err != nil || cleanPath != path {
 		return false
 	}
 	data, err := os.ReadFile(resolvedAbs)
@@ -2305,7 +2307,7 @@ func (s *Session) EnsureFileEntry(path string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Double-check under write lock (another goroutine may have added it)
-	if s.fileByPathLocked(path) != nil {
+	if s.fileByPathLocked(cleanPath) != nil {
 		return true
 	}
 	s.Files = append(s.Files, fe)
@@ -2619,7 +2621,7 @@ func (s *Session) ClearAllComments() {
 	for _, f := range s.Files {
 		// Drop the v4 review folder (`.crit`) and the legacy v3 flat file
 		// (`.crit.json`) so they never appear in the file list.
-		if base := filepath.Base(f.Path); base == ".crit" || base == ".crit.json" || f.Orphaned {
+		if base := filepath.Base(f.Path); base == ".crit" || base == ".crit.json" || f.Orphaned || f.Status == "unchanged" {
 			continue
 		}
 		f.Comments = []Comment{}
@@ -2746,10 +2748,14 @@ func (s *Session) ChangeBaseBranch(branch string) error { //nolint:gocyclo // in
 	s.mu.Lock()
 	// Capture comments only when the replacement list is ready, so comment
 	// mutations made while the VCS work ran are included in the new entries.
-	commentsByPath := make(map[string][]Comment, len(s.Files))
+	commentFiles := make(map[string]CritJSONFile, len(s.Files))
 	for _, f := range s.Files {
 		if len(f.Comments) > 0 {
-			commentsByPath[f.Path] = f.Comments
+			commentFiles[f.Path] = CritJSONFile{
+				Status:   f.Status,
+				FileHash: f.FileHash,
+				Comments: f.Comments,
+			}
 		}
 	}
 	// A persisted comment may still be keyed by the old path. Keep pending
@@ -2767,10 +2773,6 @@ func (s *Session) ChangeBaseBranch(branch string) error { //nolint:gocyclo // in
 		}
 	}
 	s.Files = newFiles
-	commentFiles := make(map[string]CritJSONFile, len(commentsByPath))
-	for path, comments := range commentsByPath {
-		commentFiles[path] = CritJSONFile{Comments: comments}
-	}
 	s.appendOrphanedFiles(commentFiles)
 	s.mu.Unlock()
 
