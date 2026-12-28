@@ -97,3 +97,26 @@ test('index.html loads crit-repo-browse.js before app.js and crit-shortcuts regi
   assert.ok(quickOpen, 'Cmd/Ctrl+P shortcut must be registered in View group');
   assert.equal(quickOpen.fixed, true);
 });
+
+test('buildRepoTree and fuzzyFilter handle Object.prototype directory and file names', () => {
+  const paths = [
+    'src/constructor/index.js',
+    'pkg/toString/valueOf.go',
+    'hasOwnProperty/prototype/file.ts',
+    'toString',
+  ];
+  const tree = repoBrowse.buildRepoTree(paths, {});
+  assert.ok(tree.children['src/constructor'], 'expected src/constructor folder');
+  assert.equal(tree.children['src/constructor'].files[0].path, 'src/constructor/index.js');
+  assert.ok(tree.children['pkg/toString'], 'expected pkg/toString folder');
+  assert.ok(tree.children['hasOwnProperty/prototype'], 'expected hasOwnProperty/prototype folder');
+
+  const rootFile = tree.files.find(f => f.path === 'toString');
+  assert.ok(rootFile, 'expected root toString file');
+  assert.equal(rootFile.status, 'unchanged');
+  assert.equal(rootFile.isChanged, false);
+
+  const filtered = repoBrowse.fuzzyFilter(paths, '', { changedSet: {} });
+  assert.equal(filtered.length, 4);
+  assert.equal(filtered.every(r => r.score === 0), true);
+});

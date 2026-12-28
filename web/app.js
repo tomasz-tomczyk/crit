@@ -1719,7 +1719,7 @@
 
   function buildFileTree(fileList) {
     // Build a nested tree from flat paths
-    const root = { children: {}, files: [] };
+    const root = { children: Object.create(null), files: [] };
     for (let i = 0; i < fileList.length; i++) {
       const f = fileList[i];
       const parts = f.path.split('/');
@@ -1727,7 +1727,7 @@
       for (let j = 0; j < parts.length - 1; j++) {
         const dirName = parts[j];
         if (!node.children[dirName]) {
-          node.children[dirName] = { children: {}, files: [] };
+          node.children[dirName] = { children: Object.create(null), files: [] };
         }
         node = node.children[dirName];
       }
@@ -1739,7 +1739,7 @@
   function collapseCommonPrefixes(tree) {
     // Collapse single-child directories: src/ -> components/ -> Foo.tsx becomes src/components/
     const dirs = Object.keys(tree.children);
-    const result = { children: {}, files: tree.files };
+    const result = { children: Object.create(null), files: tree.files };
     for (let i = 0; i < dirs.length; i++) {
       let name = dirs[i];
       let child = tree.children[name];
@@ -1761,6 +1761,7 @@
   // ----- Repository file browsing ("Changed | All files" + Quick Open) -----
   let fileTreeMode = 'changed'; // 'changed' | 'all' (transient per-session; default 'changed')
   let repoFilesCache = null;    // string[] | null
+  let repoFilesAvailable = true;
   let repoFilesInFlight = null; // Promise<string[]> | null
   const repoTreeFolderState = {}; // fullPath → boolean (true = collapsed)
   const repoFileOpenInFlight = new Map(); // path → Promise
@@ -1774,6 +1775,7 @@
         return r.json();
       })
       .then(function(data) {
+        repoFilesAvailable = !(data && data.available === false);
         repoFilesCache = data && Array.isArray(data.files) ? data.files : [];
         return repoFilesCache;
       })
@@ -1788,7 +1790,7 @@
   }
 
   function buildChangedFilesMap() {
-    const map = {};
+    const map = Object.create(null);
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
       const unresolved = (f.comments || []).filter(function(c) { return !c.resolved; }).length;
@@ -1862,7 +1864,7 @@
       ]);
       if (!fileRes.ok) {
         const msg = await fileRes.text().catch(function() { return ''; });
-        showToast((msg && msg.trim()) || 'Could not open ' + filePath);
+        window.crit.shared.showToast((msg && msg.trim()) || 'Could not open ' + filePath, { kind: 'error' });
         return;
       }
       const data = await fileRes.json();
@@ -1890,7 +1892,6 @@
         lazy: false,
         orphaned: false,
         generated: false,
-        outsideDiff: true,
         binary: !!data.binary,
         tooLarge: !!data.too_large,
         fileSize: data.size || 0,
@@ -1908,11 +1909,22 @@
       const fileRenderer = !f.binary && !f.tooLarge ? fileRendererFor(f) : null;
       if (fileRenderer) f.lineBlocks = renderedFileBlocks(f, fileRenderer);
 
+      while (reloadInFlight) await reloadInFlight;
+      if (getFileByPath(f.path)) {
+        if (storyActive()) showDiff();
+        return scrollToFile(f.path);
+      }
+
       files.push(f);
       if (storyActive()) showDiff();
       renderPierreFiles();
       renderFileTree();
       rebuildNavList();
+      updateViewedCount();
+      if (f.comments.length > 0) {
+        updateCommentCount();
+        renderCommentsPanel();
+      }
       return scrollToFile(f.path);
     })().finally(function() {
       repoFileOpenInFlight.delete(filePath);
@@ -1949,21 +1961,30 @@
         '<span class="tree-folder-icon">' + folderSVG + '</span>' +
         '<span class="tree-folder-name">' + escapeHtml(dirName) + '</span>';
 
-      (function(fp, folderEl, initiallyCollapsed) {
+      const childContainer = document.createElement('div');
+      childContainer.className = 'tree-folder-children';
+      let childrenRendered = false;
+      if (!isCollapsed) {
+        renderRepoTreeNode(childContainer, child, depth + 1, fullPath);
+        childrenRendered = true;
+      }
+
+      (function(fp, folderEl, initiallyCollapsed, childNode, childEl, nextDepth) {
         row.addEventListener('click', function() {
           const cur = Object.prototype.hasOwnProperty.call(repoTreeFolderState, fp)
             ? repoTreeFolderState[fp] === true
             : initiallyCollapsed;
-          repoTreeFolderState[fp] = !cur;
-          folderEl.classList.toggle('collapsed', !cur);
+          const nextCollapsed = !cur;
+          repoTreeFolderState[fp] = nextCollapsed;
+          if (!nextCollapsed && !childrenRendered) {
+            renderRepoTreeNode(childEl, childNode, nextDepth, fp);
+            childrenRendered = true;
+          }
+          folderEl.classList.toggle('collapsed', nextCollapsed);
         });
-      })(fullPath, folder, defaultCollapsed);
+      })(fullPath, folder, defaultCollapsed, child, childContainer, depth + 1);
 
       folder.appendChild(row);
-
-      const childContainer = document.createElement('div');
-      childContainer.className = 'tree-folder-children';
-      renderRepoTreeNode(childContainer, child, depth + 1, fullPath);
       folder.appendChild(childContainer);
       container.appendChild(folder);
     }
@@ -1991,15 +2012,11 @@
       }
       fileEl.innerHTML = innerHtml;
 
-      (function(path, isChanged) {
+      (function(path) {
         fileEl.addEventListener('click', function() {
-          if (isChanged || getFileByPath(path)) {
-            scrollToFile(path);
-          } else {
-            openRepoFile(path);
-          }
+          openRepoFile(path);
         });
-      })(f.path, f.isChanged);
+      })(f.path);
 
       container.appendChild(fileEl);
     }
@@ -2071,11 +2088,15 @@
         body.innerHTML = '<div class="tree-repo-status">Loading tracked files…</div>';
         fetchRepoFilesList().then(function() {
           if (fileTreeMode === 'all') renderFileTree();
-        }).catch(function() {
+        }, function(err) {
+          console.error('[crit] failed to load tracked files:', err);
           if (fileTreeMode === 'all') {
-            body.innerHTML = '<div class="tree-repo-status">Could not load tracked files.</div>';
+            const detail = err && err.message ? ' (' + escapeHtml(err.message) + ')' : '';
+            body.innerHTML = '<div class="tree-repo-status">Could not load tracked files' + detail + '.</div>';
           }
         });
+      } else if (!repoFilesAvailable) {
+        body.innerHTML = '<div class="tree-repo-status">Repository browsing is not available in this session.</div>';
       } else if (repoFilesCache.length === 0) {
         body.innerHTML = '<div class="tree-repo-status">No tracked files found.</div>';
       } else {
@@ -2428,7 +2449,7 @@
   function pierrePlaceholderText(file) {
     if (file.lazy) return null;
     if (file.orphaned) return 'This file is no longer part of the review.';
-    if (file.binary) return 'Binary file — cannot display inline.';
+    if (file.binary) return 'Binary file: cannot display inline.';
     if (file.tooLarge) {
       const fmt = window.crit && window.crit.repoBrowse ? window.crit.repoBrowse.formatByteSize : function(n) { return n + ' B'; };
       return 'File is too large to display inline (' + fmt(file.fileSize) + '; limit ' + fmt(file.maxSize || 1048576) + ').';
@@ -3472,6 +3493,8 @@
       const key = e.key.toLowerCase();
       if (key === 'p' && !e.shiftKey) {
         if (!session || session.mode !== 'git') return;
+        // On non-Mac, Ctrl+P inside the Quick Open input moves selection up.
+        if (!isMac && isQuickOpenVisible() && document.activeElement === document.getElementById('quickOpenInput')) return;
         e.preventDefault();
         e.stopPropagation();
         if (isQuickOpenVisible()) closeQuickOpen();
@@ -3520,13 +3543,20 @@
     if (!listEl) return;
 
     if (repoFilesCache === null) {
+      quickOpenResults = [];
       listEl.innerHTML = '<div class="quick-open-empty">Loading tracked files…</div>';
+      if (countEl) countEl.textContent = '';
+      return;
+    }
+    if (!repoFilesAvailable) {
+      quickOpenResults = [];
+      listEl.innerHTML = '<div class="quick-open-empty">Repository browsing is not available in this session.</div>';
       if (countEl) countEl.textContent = '';
       return;
     }
 
     const changedMap = buildChangedFilesMap();
-    const changedSet = {};
+    const changedSet = Object.create(null);
     Object.keys(changedMap).forEach(function(p) {
       if (changedMap[p].isChanged) changedSet[p] = true;
     });
@@ -3623,10 +3653,12 @@
     if (repoFilesCache === null) {
       fetchRepoFilesList().then(function() {
         if (isQuickOpenVisible()) renderQuickOpenList(input.value);
-      }).catch(function() {
+      }, function(err) {
+        console.error('[crit] failed to load tracked files:', err);
         const listEl = document.getElementById('quickOpenList');
         if (listEl && isQuickOpenVisible()) {
-          listEl.innerHTML = '<div class="quick-open-empty">Could not load tracked files.</div>';
+          const detail = err && err.message ? ' (' + escapeHtml(err.message) + ')' : '';
+          listEl.innerHTML = '<div class="quick-open-empty">Could not load tracked files' + detail + '.</div>';
         }
       });
     }
@@ -4482,7 +4514,7 @@
     // is the file's usual view: the diff in git mode, the file in files mode.
     const fileRenderer = fileRendererFor(file);
     if (fileRenderer) {
-      const sourceMode = session.mode === 'git' ? 'diff' : 'document';
+      const sourceMode = session.mode === 'git' && file.status !== 'unchanged' ? 'diff' : 'document';
       const toggle = document.createElement('div');
       toggle.className = 'file-header-toggle';
       toggle.setAttribute('role', 'group');
@@ -8703,6 +8735,8 @@
   // can retarget the reader anchor. Null until a fetch commits.
   let reviewPreviousContent = null;
   async function refetchReviewFiles() {
+    repoFilesCache = null;
+    repoFilesAvailable = true;
     const gen = ++reviewFetchGen;
     const prevState = {};
     for (let pi = 0; pi < files.length; pi++) {
@@ -10086,6 +10120,8 @@
     reloadInFlight = (async function() {
       try {
         activeReplyForms.clear();
+        repoFilesCache = null;
+        repoFilesAvailable = true;
         // Scope/base/commit changes can replace diff hunks without changing
         // the final file content hash. Cached Story clones are keyed by that
         // hash, so invalidate them before loading the new scoped file data.

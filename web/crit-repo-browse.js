@@ -6,8 +6,14 @@
 (function () {
   'use strict';
 
+  var sharedPathCompare = typeof window !== 'undefined' && window.crit && window.crit.shared && window.crit.shared.pathCompare;
   function pathCompare(a, b) {
+    if (sharedPathCompare) return sharedPathCompare(a, b);
     return a < b ? -1 : a > b ? 1 : 0;
+  }
+
+  function hasOwn(obj, key) {
+    return !!obj && Object.prototype.hasOwnProperty.call(obj, key);
   }
 
   // Build a nested directory tree from tracked repo paths plus a map of
@@ -16,8 +22,8 @@
   //
   // Each node has { name, children: Object<string, node>, files: Array, hasChanged: boolean }.
   function buildRepoTree(allPaths, changedMap) {
-    var root = { name: '', children: {}, files: [], hasChanged: false };
-    var map = changedMap || {};
+    var root = { name: '', children: Object.create(null), files: [], hasChanged: false };
+    var map = changedMap || null;
     var list = Array.isArray(allPaths) ? allPaths : [];
 
     for (var i = 0; i < list.length; i++) {
@@ -28,11 +34,11 @@
       for (var j = 0; j < parts.length - 1; j++) {
         var dir = parts[j];
         if (!node.children[dir]) {
-          node.children[dir] = { name: dir, children: {}, files: [], hasChanged: false };
+          node.children[dir] = { name: dir, children: Object.create(null), files: [], hasChanged: false };
         }
         node = node.children[dir];
       }
-      var info = map[p] || null;
+      var info = hasOwn(map, p) ? map[p] : null;
       var isChanged = !!(info && info.isChanged);
       node.files.push({
         path: p,
@@ -69,7 +75,7 @@
   function collapseRepoTreePrefixes(node) {
     var collapsed = {
       name: node.name,
-      children: {},
+      children: Object.create(null),
       files: node.files.slice().sort(function (a, b) { return pathCompare(a.path, b.path); }),
       hasChanged: !!node.hasChanged,
     };
@@ -188,7 +194,7 @@
       var rest = [];
       for (var i = 0; i < list.length; i++) {
         var p = list[i];
-        if (changedSet && changedSet[p]) changed.push({ path: p, score: 1, indices: [] });
+        if (hasOwn(changedSet, p) && changedSet[p]) changed.push({ path: p, score: 1, indices: [] });
         else rest.push({ path: p, score: 0, indices: [] });
       }
       return changed.concat(rest).slice(0, limit);
@@ -200,7 +206,7 @@
       var m = fuzzyMatch(q, pathStr);
       if (!m) continue;
       // Gentle boost for files already in the active diff.
-      var boost = changedSet && changedSet[pathStr] ? 6 : 0;
+      var boost = hasOwn(changedSet, pathStr) && changedSet[pathStr] ? 6 : 0;
       matches.push({ path: pathStr, score: m.score + boost, indices: m.indices });
     }
 
