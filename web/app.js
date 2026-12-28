@@ -1942,9 +1942,8 @@
       const dirName = dirs[d];
       const fullPath = pathPrefix ? pathPrefix + '/' + dirName : dirName;
       const child = node.children[dirName];
-      // Default: expand folders containing changed/commented files (and top-level
-      // when small), collapse untouched deeper folders for snappy browsing.
-      const defaultCollapsed = !child.hasChanged && depth > 0;
+      // Default: collapse all directories except those containing changed or commented files.
+      const defaultCollapsed = !child.hasChanged;
       const isCollapsed = Object.prototype.hasOwnProperty.call(repoTreeFolderState, fullPath)
         ? repoTreeFolderState[fullPath] === true
         : defaultCollapsed;

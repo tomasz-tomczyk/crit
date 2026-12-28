@@ -27,12 +27,21 @@ async function switchToAllFiles(page: Page) {
   await expect(page.locator('#fileTreeBody .tree-repo-status')).toHaveCount(0);
 }
 
+async function expandRepoFolder(page: Page, folderPath: string) {
+  const folder = page.locator(`.tree-folder[data-folder-path="${folderPath}"]`);
+  await expect(folder).toBeVisible();
+  if (await folder.evaluate(el => el.classList.contains('collapsed'))) {
+    await folder.locator('> .tree-folder-row').click();
+  }
+  await expect(folder).not.toHaveClass(/\bcollapsed\b/);
+}
+
 test.describe('Repository File Browsing (All files + Quick Open)', () => {
   test.beforeEach(async ({ request }) => {
     await clearAllComments(request);
   });
 
-  test('All files toggle lists tracked files, handles Object.prototype dir names, and opens unchanged code files', async ({ page }) => {
+  test('All files toggle collapses untouched dirs by default, handles Object.prototype dir names, and opens unchanged code files', async ({ page }) => {
     const errors = attachRuntimeErrorGuard(page);
     await loadPage(page);
 
@@ -44,15 +53,24 @@ test.describe('Repository File Browsing (All files + Quick Open)', () => {
 
     await switchToAllFiles(page);
 
-    // Top-level tracked files and folders are present, including src/constructor (Object.prototype key).
+    // Root changed file is visible; untouched top-level folders start collapsed (lazy children).
+    const changedRow = page.locator('.tree-file[data-tree-path="server.go"]');
+    await expect(changedRow).toBeVisible();
+    await expect(changedRow).toHaveClass(/tree-file--changed/);
+
+    const pkgFolder = page.locator('.tree-folder[data-folder-path="pkg/unchanged"]');
+    const protoFolder = page.locator('.tree-folder[data-folder-path="src/constructor"]');
+    await expect(pkgFolder).toHaveClass(/\bcollapsed\b/);
+    await expect(protoFolder).toHaveClass(/\bcollapsed\b/);
+
+    // Expand untouched folders lazily and verify unchanged rows inside, including src/constructor.
+    await expandRepoFolder(page, 'pkg/unchanged');
+    await expandRepoFolder(page, 'src/constructor');
     const helperRow = page.locator('.tree-file[data-tree-path="pkg/unchanged/helper.go"]');
     const protoRow = page.locator('.tree-file[data-tree-path="src/constructor/proto.js"]');
-    const changedRow = page.locator('.tree-file[data-tree-path="server.go"]');
     await expect(helperRow).toBeVisible();
     await expect(protoRow).toBeVisible();
-    await expect(changedRow).toBeVisible();
     await expect(helperRow).toHaveClass(/tree-file--unchanged/);
-    await expect(changedRow).toHaveClass(/tree-file--changed/);
 
     // Click an unchanged file under src/constructor to open it in the viewer.
     await protoRow.click();
@@ -121,6 +139,7 @@ test.describe('Repository File Browsing (All files + Quick Open)', () => {
     await loadPage(page);
 
     await switchToAllFiles(page);
+    await expandRepoFolder(page, 'pkg/unchanged');
     await page.locator('.tree-file[data-tree-path="pkg/unchanged/helper.go"]').click();
 
     const item = fileItem(page, 'pkg/unchanged/helper.go');
@@ -164,6 +183,7 @@ test.describe('Repository File Browsing (All files + Quick Open)', () => {
     await switchToAllFiles(page);
 
     // 1. Unchanged markdown: Document view + Source toggle
+    await expandRepoFolder(page, 'docs');
     await page.locator('.tree-file[data-tree-path="docs/unchanged.md"]').click();
     const mdHeader = fileHeader(page, 'docs/unchanged.md');
     const mdItem = fileItem(page, 'docs/unchanged.md');
@@ -173,6 +193,7 @@ test.describe('Repository File Browsing (All files + Quick Open)', () => {
     await expect(diffLine(mdItem, 1)).toContainText('# Unchanged Guide');
 
     // 2. Unchanged mermaid diagram: Source toggle must show source code (not an empty diff)
+    await expandRepoFolder(page, 'diagrams');
     await page.locator('.tree-file[data-tree-path="diagrams/flow.mmd"]').click();
     const mmdHeader = fileHeader(page, 'diagrams/flow.mmd');
     const mmdItem = fileItem(page, 'diagrams/flow.mmd');
@@ -183,6 +204,7 @@ test.describe('Repository File Browsing (All files + Quick Open)', () => {
     await expect(diffLine(mmdItem, 1)).toContainText('graph LR');
 
     // 3. Unchanged binary file: displays binary placeholder instead of crashing
+    await expandRepoFolder(page, 'assets');
     await page.locator('.tree-file[data-tree-path="assets/logo.bin"]').click();
     const binHeader = fileHeader(page, 'assets/logo.bin');
     const binItem = fileItem(page, 'assets/logo.bin');
