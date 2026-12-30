@@ -99,3 +99,24 @@ test('all modified question-mark chords are reserved', () => {
   assert.equal(shortcuts.isReservedBinding('Ctrl+Shift+/'), true);
   assert.equal(shortcuts.isReservedBinding('Meta+Alt+Shift+/'), true);
 });
+
+test('non-Latin keyboard layouts resolve default actions via physical ev.code without altering ASCII layouts', () => {
+  const { shortcuts } = loadShortcuts();
+  // Russian ЙЦУКЕН: letters, shifted letters, brackets, and comma/period
+  assert.equal(shortcuts.actionForEvent({ key: 'о', code: 'KeyJ' }, 'code-review'), 'next_block');
+  assert.equal(shortcuts.actionForEvent({ key: 'л', code: 'KeyK' }, 'code-review'), 'previous_block');
+  assert.equal(shortcuts.actionForEvent({ key: 'с', code: 'KeyC' }, 'code-review'), 'comment');
+  assert.equal(shortcuts.actionForEvent({ key: 'т', code: 'KeyN' }, 'code-review'), 'next_change');
+  assert.equal(shortcuts.actionForEvent({ key: 'Т', code: 'KeyN', shiftKey: true }, 'code-review'), 'previous_change');
+  assert.equal(shortcuts.actionForEvent({ key: 'А', code: 'KeyF', shiftKey: true }, 'code-review'), 'finish_review');
+  assert.equal(shortcuts.actionForEvent({ key: 'х', code: 'BracketLeft' }, 'code-review'), 'previous_comment');
+  assert.equal(shortcuts.actionForEvent({ key: 'ъ', code: 'BracketRight' }, 'code-review'), 'next_comment');
+  assert.equal(shortcuts.actionForEvent({ key: 'б', code: 'Comma' }, 'code-review'), 'previous_commit');
+  assert.equal(shortcuts.actionForEvent({ key: 'ю', code: 'Period' }, 'code-review'), 'next_commit');
+  assert.equal(shortcuts.actionForEvent({ key: 'з', code: 'KeyP' }, 'live'), 'toggle_pin_mode');
+
+  // Dvorak / AZERTY ASCII keys stay on their reported `key` (not remapped to QWERTY positions)
+  assert.equal(shortcuts.actionForEvent({ key: 'j', code: 'KeyC' }, 'code-review'), 'next_block');
+  assert.equal(shortcuts.eventToBinding({ key: "'", code: 'KeyQ' }), "'");
+  assert.equal(shortcuts.actionForEvent({ key: 'a', code: 'KeyQ' }, 'code-review'), 'toggle_viewed');
+});

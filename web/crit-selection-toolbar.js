@@ -143,7 +143,8 @@
   function keepsSelection(e) {
     if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return true;
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return false;
-    return e.key === 'c' || e.key === 'C' || e.key === 'Insert';
+    if (e.key === 'c' || e.key === 'C' || e.key === 'Insert') return true;
+    return !/^[\x00-\x7f]+$/.test(e.key || '') && e.code === 'KeyC';
   }
 
   // The extent of `selection`, through shadow roots when the browser can see

@@ -3192,7 +3192,10 @@
       }
       const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
       if (!mod || e.altKey) return;
-      const key = e.key.toLowerCase();
+      const rawKey = (!/^[\x00-\x7f]+$/.test(e.key || '') && /^Key[A-Z]$/.test(e.code || ''))
+        ? e.code.slice(3)
+        : (e.key || '');
+      const key = rawKey.toLowerCase();
       if (key === 'f' && !e.shiftKey) {
         if (!pierreFindActive()) return;
         const active = document.activeElement;
@@ -10243,7 +10246,10 @@
     // to the active story view. Returns early if consumed.
     if (handleStoryKey(e, shortcutAction)) return;
 
-    switch (shortcutAction || e.key) {
+    const isHelpKey = e.key === '?' ||
+      (!/^[a-zA-Z]$/.test(e.key || '') && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && e.code === 'Slash');
+
+    switch (shortcutAction || (isHelpKey ? '?' : e.key)) {
       case 'next_block': case 'previous_block': {
         e.preventDefault();
         navigateBlock(shortcutAction === 'next_block' ? 1 : -1);

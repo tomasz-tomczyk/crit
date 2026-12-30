@@ -455,4 +455,36 @@ test.describe('Keyboard UI shortcuts', () => {
     // The waiting overlay should become active after the finish API call
     await expect(waitingOverlay).toHaveClass(/active/);
   });
+
+  test('non-Latin keyboard layout (Russian ЙЦУКЕН) drives navigation, ?, and Cmd/Ctrl+F via physical ev.code', async ({ page }) => {
+    await loadPage(page);
+    await clearFocus(page);
+    const [first] = await treePaths(page);
+    const dispatchKey = (init: KeyboardEventInit) =>
+      page.evaluate((opts) => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...opts }));
+      }, init);
+
+    // 'о' on physical KeyJ moves to line 1; 'с' on KeyC opens the comment form.
+    await dispatchKey({ key: 'о', code: 'KeyJ' });
+    await expect.poll(() => focusedDiff(page)).toEqual([expect.stringMatching(new RegExp(`^${first.replace('.', '\\.')}:1:`))]);
+
+    await dispatchKey({ key: 'с', code: 'KeyC' });
+    const form = page.locator('#filesContainer .comment-form');
+    await expect(form).toBeVisible();
+    await form.locator('textarea').press('Escape');
+    await expect(form).toHaveCount(0);
+
+    // Physical Shift+Slash (reports ',' on Windows Russian ЙЦУКЕН) toggles the Shortcuts overlay.
+    const overlay = page.locator('.settings-overlay');
+    await dispatchKey({ key: ',', code: 'Slash', shiftKey: true });
+    await expect(overlay).toHaveClass(/active/);
+    await dispatchKey({ key: ',', code: 'Slash', shiftKey: true });
+    await expect(overlay).not.toHaveClass(/active/);
+
+    // Cmd/Ctrl+F with Cyrillic 'а' on physical KeyF opens Pierre's find panel.
+    const isMac = await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || ''));
+    await dispatchKey({ key: 'а', code: 'KeyF', ctrlKey: !isMac, metaKey: isMac });
+    await expect(page.locator('[data-search-panel-overlay] input[data-search]')).toBeVisible();
+  });
 });

@@ -43,6 +43,24 @@ test('? opens the shortcuts pane', () => {
   assert.equal(stopped, 1);
 });
 
+test('non-Latin keyboard layout resolves ?, p, and Shift+F via physical ev.code', () => {
+  let opened = 0;
+  let mode = 'navigate';
+  let finished = 0;
+  const ctx = shortcutCtx({
+    toggleShortcuts: () => { opened++; },
+    getMode: () => mode,
+    setMode: (m) => { mode = m; },
+    finishReview: () => { finished++; },
+  });
+  handleShortcut({ key: ',', code: 'Slash', shiftKey: true }, ctx);
+  assert.equal(opened, 1);
+  handleShortcut({ key: 'з', code: 'KeyP' }, ctx);
+  assert.equal(mode, 'pin');
+  handleShortcut({ key: 'А', code: 'KeyF', shiftKey: true }, ctx);
+  assert.equal(finished, 1);
+});
+
 test('shortcuts suppressed while focusInInput', () => {
   let mode = 'navigate';
   let finished = 0;

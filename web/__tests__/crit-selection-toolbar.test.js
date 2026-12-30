@@ -187,8 +187,10 @@ test('only lone modifiers and copy keep the toolbar', () => {
   assert.equal(keepsSelection({ key: 'Meta' }), true);
   assert.equal(keepsSelection({ key: 'c', ctrlKey: true }), true);
   assert.equal(keepsSelection({ key: 'c', metaKey: true }), true);
+  assert.equal(keepsSelection({ key: 'с', code: 'KeyC', ctrlKey: true }), true);
   assert.equal(keepsSelection({ key: 'Insert', ctrlKey: true }), true);
   assert.equal(keepsSelection({ key: 'c' }), false);
+  assert.equal(keepsSelection({ key: 'j', code: 'KeyC', ctrlKey: true }), false);
   assert.equal(keepsSelection({ key: 'a', ctrlKey: true }), false);
   assert.equal(keepsSelection({ key: 'ArrowRight', ctrlKey: true, shiftKey: true }), false);
   assert.equal(keepsSelection({ key: 'ArrowRight', shiftKey: true }), false);
