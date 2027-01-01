@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // GeneratedRule is one parsed line from .gitattributes that mentions
@@ -60,19 +62,15 @@ func parseGeneratedRuleLine(line string) (GeneratedRule, bool) {
 	if line == "" || strings.HasPrefix(line, "#") {
 		return GeneratedRule{}, false
 	}
-	fields := strings.Fields(line)
-	if len(fields) < 2 {
-		return GeneratedRule{}, false
-	}
-	pattern := fields[0]
+	pattern, attrs := splitGitattrLine(line)
 	negate := false
 	matched := false
-	for _, attr := range fields[1:] {
+	for _, attr := range strings.Fields(attrs) {
 		switch attr {
 		case "linguist-generated", "linguist-generated=true":
 			matched = true
 			negate = false
-		case "-linguist-generated", "linguist-generated=false":
+		case "-linguist-generated", "!linguist-generated", "linguist-generated=false":
 			matched = true
 			negate = true
 		}
@@ -87,6 +85,22 @@ func parseGeneratedRuleLine(line string) (GeneratedRule, bool) {
 	return GeneratedRule{pattern: pattern, negate: negate, re: re}, true
 }
 
+// splitGitattrLine splits a .gitattributes line into its pattern and its
+// attributes. Git wants a pattern that contains spaces in double quotes, with
+// the same escapes as in a C string.
+func splitGitattrLine(line string) (pattern, attrs string) {
+	if quoted, err := strconv.QuotedPrefix(line); err == nil && line[0] == '"' {
+		if pattern, err = strconv.Unquote(quoted); err == nil {
+			return pattern, line[len(quoted):]
+		}
+	}
+	end := strings.IndexAny(line, " \t")
+	if end < 0 {
+		return line, ""
+	}
+	return line[:end], line[end:]
+}
+
 // compileGitattrPattern translates a gitignore-style pattern into a regex
 // anchored to the full repo-relative path. Supported syntax:
 //   - **        — any number of path segments (including zero), but only as a
@@ -96,8 +110,11 @@ func parseGeneratedRuleLine(line string) (GeneratedRule, bool) {
 //   - dir/      — match anything under dir
 //   - exact/path — match this exact path
 //   - /path     — anchored to the repository root
+//   - [a-c]     — one non-slash char of the class; [!a-c] or [^a-c] negates it
+//   - \x        — the char x itself
 //
-// Unsupported (silently treated literally): character classes [...].
+// As in git, a pattern with an unclosed class or a trailing backslash matches
+// nothing; it returns an error.
 func compileGitattrPattern(pattern string) (*regexp.Regexp, error) {
 	trailingSlash := strings.HasSuffix(pattern, "/")
 	pat := strings.TrimSuffix(pattern, "/")
@@ -126,6 +143,18 @@ func compileGitattrPattern(pattern string) (*regexp.Regexp, error) {
 		case c == '?':
 			sb.WriteString("[^/]")
 			i++
+		case c == '[':
+			var err error
+			if i, err = writeCharClass(&sb, pat, i); err != nil {
+				return nil, err
+			}
+		case c == '\\':
+			r, next, err := patternChar(pat, i)
+			if err != nil {
+				return nil, err
+			}
+			sb.WriteString(regexp.QuoteMeta(string(r)))
+			i = next
 		default:
 			// Slice rather than string(c): that would turn each byte of a
 			// multi-byte character into a character of its own.
@@ -167,6 +196,69 @@ func writeStarRun(sb *strings.Builder, pat string, i int) int {
 		sb.WriteString("[^/]*")
 		return j
 	}
+}
+
+// writeCharClass writes the regex for the character class that starts at pat[i]
+// and returns the index just past it. A "]" that comes first is a member of the
+// class, and no class matches a slash.
+func writeCharClass(sb *strings.Builder, pat string, i int) (int, error) {
+	i++
+	if i < len(pat) && (pat[i] == '!' || pat[i] == '^') {
+		sb.WriteString("[^/")
+		i++
+	} else {
+		sb.WriteString("[")
+	}
+	for first := true; first || i >= len(pat) || pat[i] != ']'; first = false {
+		if strings.HasPrefix(pat[i:], "[:") {
+			if end := strings.Index(pat[i:], ":]"); end > 0 {
+				sb.WriteString(pat[i : i+end+2]) // a named class such as [:digit:]
+				i += end + 2
+				continue
+			}
+		}
+		lo, next, err := patternChar(pat, i)
+		if err != nil {
+			return 0, err
+		}
+		hi := lo
+		if strings.HasPrefix(pat[next:], "-") && !strings.HasPrefix(pat[next:], "-]") {
+			if hi, next, err = patternChar(pat, next+1); err != nil {
+				return 0, err
+			}
+		}
+		writeCharRange(sb, lo, hi)
+		i = next
+	}
+	sb.WriteString("]")
+	return i + 1, nil
+}
+
+// writeCharRange writes the chars from lo to hi, without the slash, as part of
+// a regex character class.
+func writeCharRange(sb *strings.Builder, lo, hi rune) {
+	if lo <= '/' && '/' <= hi {
+		if lo < '/' {
+			fmt.Fprintf(sb, `\x{%x}-.`, lo)
+		}
+		lo = '0'
+	}
+	if lo <= hi {
+		fmt.Fprintf(sb, `\x{%x}-\x{%x}`, lo, hi)
+	}
+}
+
+// patternChar returns the char at pat[i], or the one after it if that is a
+// backslash, and the index just past it.
+func patternChar(pat string, i int) (rune, int, error) {
+	if strings.HasPrefix(pat[i:], `\`) {
+		i++
+	}
+	if i >= len(pat) {
+		return 0, 0, fmt.Errorf("incomplete pattern %q", pat)
+	}
+	r, size := utf8.DecodeRuneInString(pat[i:])
+	return r, i + size, nil
 }
 
 // IsGenerated returns true if path matches at least one linguist-generated
