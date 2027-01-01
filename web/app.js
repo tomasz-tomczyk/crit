@@ -3120,12 +3120,17 @@
       },
     }), ensurePierreWorkerPool());
     diff.render({
-      fileDiff: A.buildFileDiff(P, clone, clone.diffHunks, 'story:' + clone.path + ':' + (clone.fileHash || '') + ':' + clone.diffHunks.map(function(h) { return h.OldStart; }).join(','), clone.allDiffHunks),
+      fileDiff: A.buildFileDiff(P, clone, clone.diffHunks, 'story:' + clone.path + ':' + (clone.fileHash || '') + ':' + clone.diffHunks.map(function(h) { return h.OldStart; }).join(',') + storyFocusCacheKey(clone.storyFocus), clone.allDiffHunks),
       lineAnnotations: annotations,
       containerWrapper: container,
     });
     storyFileDiffs.set(container, diff);
     return container;
+  }
+
+  function storyFocusCacheKey(focus) {
+    if (!focus) return '';
+    return ':focus:' + focus.start + '-' + focus.end;
   }
 
   // ----- Find in the review list (Cmd/Ctrl+F) -----
@@ -11374,6 +11379,7 @@
 
     function addRefsToPage(refs, pageIndex) {
       const byFile = new Map();
+      const focusByFile = new Map();
       (refs || []).forEach(function (ref) {
         const fp = ref.file_path || ref.filePath;
         if (fp === undefined || fp === null) return;
@@ -11383,9 +11389,15 @@
         hunkOwner.set(hunkKey(fp, oldStart), pageIndex);
         if (!byFile.has(fp)) byFile.set(fp, []);
         byFile.get(fp).push(oldStart);
+        const focus = storyFocusFromRef(ref);
+        if (focus) {
+          const prev = focusByFile.get(fp);
+          focusByFile.set(fp, prev ? { start: Math.min(prev.start, focus.start), end: Math.max(prev.end, focus.end) } : focus);
+        }
         if (!fileChapters.has(fp)) fileChapters.set(fp, new Set());
         fileChapters.get(fp).add(pageIndex);
       });
+      byFile.focusByFile = focusByFile;
       return byFile;
     }
 
@@ -11506,12 +11518,53 @@
     return p.total ? Math.round((p.done / p.total) * 100) : 0;
   }
 
-  function storyExpandedFileKey(pageId, filePath, oldStarts) {
-    return pageId + '\0' + filePath + '\0' + (oldStarts || []).join(',');
+  function storyExpandedFileKey(pageId, filePath, oldStarts, focus) {
+    const range = focus ? '\0' + focus.start + '-' + focus.end : '';
+    return pageId + '\0' + filePath + '\0' + (oldStarts || []).join(',') + range;
+  }
+
+  // Inclusive new-side range from a hunk ref, or null when the chapter shows
+  // the hunk as the diff produced it. A backwards or non-positive range is
+  // ignored: the Go ingest rejects those, and a hand-edited story must not
+  // hide the hunk.
+  function storyFocusFromRef(ref) {
+    const focus = ref && (ref.focus || ref.Focus);
+    if (!focus) return null;
+    const start = focus.start != null ? focus.start : focus.Start;
+    const end = focus.end != null ? focus.end : focus.End;
+    if (typeof start !== 'number' || typeof end !== 'number') return null;
+    if (start < 1 || end < start) return null;
+    return { start: start, end: end };
+  }
+
+  function storyFocusForFile(refsByFile, filePath) {
+    return refsByFile && refsByFile.focusByFile ? refsByFile.focusByFile.get(filePath) || null : null;
   }
 
   function copyDiffHunk(hunk) {
     return Object.assign({}, hunk, { Lines: (hunk.Lines || []).slice() });
+  }
+
+  // Keep one hunk and turn lines outside the inclusive new-side focus into
+  // context. The header and counts stay as git produced them, so the patch
+  // still parses; only the line types change. Pierre collapses a run of
+  // context and still lets the reviewer expand it, while the focused
+  // additions and deletions stay changes. A focus that matches nothing leaves
+  // the hunk unchanged. _StoryRawHunks keeps the original OldStart, so the
+  // chapter still owns the one hunk it placed.
+  function focusHunkLines(hunk, focus) {
+    if (!focus || !hunk || !Array.isArray(hunk.Lines)) return hunk;
+    let matched = false;
+    const lines = hunk.Lines.map(function (line) {
+      const inFocus = !!(line.NewNum && line.NewNum >= focus.start && line.NewNum <= focus.end);
+      if (inFocus) matched = true;
+      if (inFocus || line.Type === 'context') return line;
+      return Object.assign({}, line, { Type: 'context' });
+    });
+    if (!matched) return hunk;
+    hunk.Lines = lines;
+    hunk._StoryRawHunks = storyRawHunks(hunk);
+    return hunk;
   }
 
   function hunkContainsOldStart(hunk, oldStart) {
@@ -11596,12 +11649,12 @@
   // Build a shallow file clone whose diffHunks are just the referenced ones,
   // preserving comments/path so the existing diff+comment renderer works
   // unchanged. Returns null if the file isn't loaded or has no matching hunks.
-  function cloneFileForHunks(filePath, oldStarts, pageId) {
+  function cloneFileForHunks(filePath, oldStarts, pageId, focus) {
     const file = getFileByPath(filePath);
     if (!file) return null;
     const wanted = new Set(oldStarts);
     const allHunks = file.diffHunks || [];
-    const key = storyExpandedFileKey(pageId, filePath, oldStarts);
+    const key = storyExpandedFileKey(pageId, filePath, oldStarts, focus);
     const cached = storyExpandedFileCache.get(key);
     if (cached && cached.fileHash === file.fileHash) {
       syncStoryCloneFromFile(cached.clone, file);
@@ -11626,12 +11679,15 @@
       }
       return false;
     });
-    const copiedHunks = filtered.map(copyDiffHunk);
+    const copiedHunks = filtered.map(function (h) {
+      return focusHunkLines(copyDiffHunk(h), focus);
+    });
     const clone = Object.assign({}, file, {
       diffHunks: copiedHunks,
       // Every hunk of the file, so Pierre's old-side content is rebuilt
       // correctly when the chapter shows only some of them.
       allDiffHunks: expandedHunks,
+      storyFocus: focus || null,
       _autoExpandDone: false,
       // Force diff view for the group body regardless of markdown viewMode.
       viewMode: 'diff',
@@ -11988,7 +12044,8 @@
     const pid = storyPageId(page);
     const file = getFileByPath(filePath);
     // Lazy placeholders have empty diffHunks — don't filter/cache them as a miss.
-    const built = (file && file.lazy) ? null : cloneFileForHunks(filePath, oldStarts, pid);
+    const focus = storyFocusForFile(page.refsByFile, filePath);
+    const built = (file && file.lazy) ? null : cloneFileForHunks(filePath, oldStarts, pid, focus);
     const section = document.createElement('details');
     section.className = 'file-section crit-story-file-group';
     section.id = 'story-file-section-' + pid + '-' + filePath;

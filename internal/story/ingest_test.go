@@ -68,6 +68,36 @@ func TestIngest_InvalidPrologueReject(t *testing.T) {
 	}
 }
 
+func TestIngest_FocusRange(t *testing.T) {
+	indexed := []HunkID{hunk("pkg/common.py", 0)}
+	focused := ref("pkg/common.py", 0)
+	focused.Focus = &session.StoryLineFocus{Start: 118, End: 153}
+	st := &session.Story{
+		Prologue: validPrologue(),
+		Chapters: []session.StoryChapter{chapter("ch1", "The change", focused)},
+	}
+	res, err := Run(baseScope(t, st, indexed))
+	if err != nil {
+		t.Fatalf("a focus range must not change coverage: %v", err)
+	}
+	if !res.Saved || res.Coverage == nil || !res.Coverage.OK || res.Coverage.Placed != 1 {
+		t.Fatalf("focused hunk was not placed once: saved=%v coverage=%+v", res.Saved, res.Coverage)
+	}
+	if got := st.Chapters[0].HunkRefs[0].Focus; got == nil || got.Start != 118 || got.End != 153 {
+		t.Fatalf("focus not preserved: %+v", got)
+	}
+
+	backwards := ref("pkg/common.py", 0)
+	backwards.Focus = &session.StoryLineFocus{Start: 153, End: 118}
+	bad := &session.Story{
+		Prologue: validPrologue(),
+		Chapters: []session.StoryChapter{chapter("ch1", "The change", backwards)},
+	}
+	if _, err := Run(baseScope(t, bad, indexed)); !errors.Is(err, ErrInvalidFocus) {
+		t.Fatalf("expected ErrInvalidFocus, got %v", err)
+	}
+}
+
 func TestIngest_InvalidChapterIDsReject(t *testing.T) {
 	tests := []struct {
 		name     string

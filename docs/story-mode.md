@@ -122,7 +122,8 @@ Agents should emit only the editable story fields:
       "title": "Request routing",
       "summary": "Routes now carry the new story endpoint and state.",
       "hunk_refs": [
-        {"file_path": "internal/server/prompts.go", "old_start": 42}
+        {"file_path": "internal/server/prompts.go", "old_start": 42},
+        {"file_path": "pkg/common.py", "old_start": 0, "focus": {"start": 118, "end": 153}}
       ],
       "diagram": ""
     }
@@ -190,7 +191,8 @@ A useful story follows a few constraints:
 - Put generated files, lockfiles, vendored data, and other mechanical changes
   in `support[]`.
 - Reference hunks only by the `(file_path, old_start)` pairs from the prep
-  file.
+  file. An optional `focus` of `{start, end}` (inclusive new-side lines) expands
+  that range and collapses the rest of the hunk; the hunk is still placed once.
 - Leave `diagram` empty unless a Mermaid diagram clarifies a real structure or
   flow.
 - Prefer 2-6 chapters for a typical PR. One chapter is fine when the change is

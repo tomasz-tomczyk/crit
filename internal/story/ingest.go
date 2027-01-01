@@ -85,6 +85,7 @@ type Result struct {
 var (
 	ErrInvalidPrologue  = errors.New("story prologue must include title, overview, key_changes, and risks")
 	ErrInvalidChapterID = errors.New("story chapter IDs must be unique URL-safe names and cannot be overview or support")
+	ErrInvalidFocus     = errors.New("story hunk focus must be an inclusive line range starting at 1")
 	ErrDrift            = errors.New("diff changed since prep — re-run `crit story --prep` and re-author")
 	ErrDuplicate        = errors.New("story places the same hunk in more than one chapter/support entry")
 	ErrBelowFloor       = errors.New("story places fewer than half of the diff's hunks")
@@ -193,6 +194,36 @@ func ValidateShape(st *session.Story) error {
 			return ErrInvalidChapterID
 		}
 		seen[id] = struct{}{}
+	}
+	if err := validateStoryFocus(st); err != nil {
+		return err
+	}
+	return nil
+}
+
+// validateStoryFocus accepts an omitted focus and rejects a range that cannot
+// be shown. Focus is display only: it is not part of hunk identity.
+func validateStoryFocus(st *session.Story) error {
+	check := func(refs []session.StoryHunkRef) error {
+		for _, r := range refs {
+			if r.Focus == nil {
+				continue
+			}
+			if r.Focus.Start < 1 || r.Focus.End < r.Focus.Start {
+				return ErrInvalidFocus
+			}
+		}
+		return nil
+	}
+	for _, ch := range st.Chapters {
+		if err := check(ch.HunkRefs); err != nil {
+			return err
+		}
+	}
+	for _, sup := range st.Support {
+		if err := check(sup.HunkRefs); err != nil {
+			return err
+		}
 	}
 	return nil
 }

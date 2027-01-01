@@ -394,7 +394,7 @@ const storySchemaJSON = `{
       "title": "string, <=48 chars",
       "summary": "string, one-liner, must stand alone",
       "hunk_refs": [
-        {"file_path": "string", "old_start": "int, 0 for new files"}
+        {"file_path": "string", "old_start": "int, 0 for new files", "focus": {"start": "int, optional inclusive new-side line", "end": "int, optional inclusive new-side line"}}
       ],
       "diagram": "string, optional Mermaid diagram, default \"\""
     }
