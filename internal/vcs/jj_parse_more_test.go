@@ -21,15 +21,17 @@ func TestParseJJDiffSummary_EdgeCases(t *testing.T) {
 			want:  []FileChange{{Path: "new.txt", OldPath: "old.txt", Status: "renamed"}},
 		},
 		{
-			name:  "copy status ignored",
-			input: "C src/copy.go",
-			want:  nil,
+			name:  "copy is an added file",
+			input: "C src/{app.go => copy.go}",
+			want:  []FileChange{{Path: "src/copy.go", Status: "added"}},
 		},
 		{
-			name: "copy mixed with modified",
-			// `C` is not in the status map so it's dropped; `M` still parses.
-			input: "C src/copy.go\nM src/real.go",
-			want:  []FileChange{{Path: "src/real.go", Status: "modified"}},
+			name:  "copy mixed with its modified source",
+			input: "M app.go\nC {app.go => src/copy.go}",
+			want: []FileChange{
+				{Path: "app.go", Status: "modified"},
+				{Path: "src/copy.go", Status: "added"},
+			},
 		},
 		{
 			name:  "path with spaces inside braces",
