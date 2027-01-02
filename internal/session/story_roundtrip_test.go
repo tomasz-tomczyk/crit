@@ -235,6 +235,30 @@ func TestStorySchemaJSONRoundTrip(t *testing.T) {
 	}
 }
 
+func TestStoryHunkFocusJSONRoundTrip(t *testing.T) {
+	in := StoryHunkRef{FilePath: "pkg/common.py", OldStart: 0, Focus: &StoryLineFocus{Start: 118, End: 153}}
+	b, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out StoryHunkRef
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.FilePath != in.FilePath || out.OldStart != 0 || out.Focus == nil || out.Focus.Start != 118 || out.Focus.End != 153 {
+		t.Fatalf("focus round-trip lost data: %+v", out)
+	}
+
+	plain := StoryHunkRef{FilePath: "a.go", OldStart: 3}
+	pb, err := json.Marshal(plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if containsKey(string(pb), "focus") {
+		t.Fatalf("a hunk without a focus must omit it: %s", pb)
+	}
+}
+
 func containsKey(jsonStr, key string) bool {
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(jsonStr), &m); err != nil {

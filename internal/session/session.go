@@ -767,10 +767,19 @@ type StoryChapter struct {
 }
 
 // StoryHunkRef points at a diff hunk by (file_path, old_start). old_start is 0
-// for new files (stage-cli convention).
+// for new files (stage-cli convention). Focus is optional display: the chapter
+// expands that inclusive new-side range and collapses the rest of the hunk.
+// It does not change which hunk is placed, so coverage is unchanged.
 type StoryHunkRef struct {
-	FilePath string `json:"file_path"`
-	OldStart int    `json:"old_start"` // 0 for new files
+	FilePath string          `json:"file_path"`
+	OldStart int             `json:"old_start"` // 0 for new files
+	Focus    *StoryLineFocus `json:"focus,omitempty"`
+}
+
+// StoryLineFocus is the inclusive new-side line range a chapter expands.
+type StoryLineFocus struct {
+	Start int `json:"start"`
+	End   int `json:"end"`
 }
 
 // StorySupportEntry is a group of hunks the story treats as second-class:

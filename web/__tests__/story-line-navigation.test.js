@@ -31,14 +31,16 @@ const source = [
   extractFunction('buildHunkHeader'),
   extractFunction('autoExpandSmallGaps'),
   extractFunction('hunkContainsOldStart'),
+  extractFunction('focusHunkLines'),
   extractFunction('storyRawHunkForLine'),
   extractFunction('storyDisplayAnchorForLine'),
-  'return { expandHunksForComments, autoExpandSmallGaps, hunkContainsOldStart, storyRawHunkForLine, storyDisplayAnchorForLine };',
+  'return { expandHunksForComments, autoExpandSmallGaps, hunkContainsOldStart, focusHunkLines, storyRawHunkForLine, storyDisplayAnchorForLine };',
 ].join('\n');
 const {
   expandHunksForComments,
   autoExpandSmallGaps,
   hunkContainsOldStart,
+  focusHunkLines,
   storyRawHunkForLine,
   storyDisplayAnchorForLine,
 } = new Function(source)();
@@ -439,6 +441,25 @@ test('display mapping preserves route side while matching split and unified DOM 
     { line: 24, side: 'old' },
     'split old-side context keeps its distinct left-side row'
   );
+});
+
+test('a focus keeps its new-side range as changes and demotes the rest to context', () => {
+  const whole = hunk(0, 0, 1, 6, [
+    line('add', 0, 1),
+    line('add', 0, 2),
+    line('add', 0, 3),
+    line('add', 0, 4),
+    line('add', 0, 5),
+    line('add', 0, 6),
+  ]);
+  whole._StoryRawHunks = [{ OldStart: 0, Lines: whole.Lines.slice() }];
+  const focused = focusHunkLines(whole, { start: 3, end: 4 });
+  assert.deepEqual(focused.Lines.map(function (l) { return l.Type; }), ['context', 'context', 'add', 'add', 'context', 'context']);
+  assert.deepEqual([focused.OldStart, focused.NewStart, focused.NewCount], [0, 1, 6]);
+  assert.equal(focused._StoryRawHunks[0].OldStart, 0);
+  assert.equal(focused.Lines.filter(function (l) { return l.Type === 'add'; }).length, 2);
+  const missed = focusHunkLines(hunk(0, 0, 1, 2, [line('add', 0, 1), line('add', 0, 2)]), { start: 9, end: 10 });
+  assert.deepEqual(missed.Lines.map(function (l) { return l.Type; }), ['add', 'add']);
 });
 
 test('production Story callers thread side and display mapping into scroll routing', () => {
