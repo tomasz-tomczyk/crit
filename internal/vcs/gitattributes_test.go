@@ -104,6 +104,25 @@ func TestIsGenerated(t *testing.T) {
 		{"non-ASCII directory", "généré/** linguist-generated\n", "généré/a.go", true},
 		{"non-ASCII basename glob", "*_自動生成.go linguist-generated\n", "api/types_自動生成.go", true},
 		{"non-ASCII no match", "généré/** linguist-generated\n", "genere/a.go", false},
+		// Git wants quotes around a pattern with spaces, with C-style escapes.
+		{"quoted pattern with a space", "\"My App/gen/*.cs\" linguist-generated\n", "My App/gen/a.cs", true},
+		{"quoted pattern no match", "\"My App/gen/*.cs\" linguist-generated\n", "My App/src/a.cs", false},
+		{"quoted pattern with octal escapes", `"g\303\251n/**" linguist-generated`, "gén/a.go", true},
+		{"quoted pattern negated", "*.cs linguist-generated\n\"My App/*.cs\" -linguist-generated\n", "My App/a.cs", false},
+		{"unpaired quote is literal", "\"a linguist-generated\n", `"a`, true},
+		{"character class", "*.pb.[ch] linguist-generated\n", "api/foo.pb.h", true},
+		{"character class no match", "*.pb.[ch] linguist-generated\n", "api/foo.pb.go", false},
+		{"character class range", "[0-9][0-9]_init.sql linguist-generated\n", "db/07_init.sql", true},
+		{"character class negated with !", "gen[!0-9].go linguist-generated\n", "gen1.go", false},
+		{"character class negated with ^", "gen[^0-9].go linguist-generated\n", "gena.go", true},
+		{"negated character class no slash", "a[!b]c linguist-generated\n", "a/c", false},
+		{"character class range no slash", "x/a[+-9]c linguist-generated\n", "x/a/c", false},
+		{"character class starting with a bracket", "a[]b]c linguist-generated\n", "a]c", true},
+		{"named character class", "v[[:digit:]].ts linguist-generated\n", "v2.ts", true},
+		{"unclosed character class", "a[b linguist-generated\n", "a[b", false},
+		{"escaped bracket", `app/\[id\]/*.ts linguist-generated`, "app/[id]/a.ts", true},
+		{"escaped star", `a\*.ts linguist-generated`, "ab.ts", false},
+		{"unspecified overrides", "*.pb.go linguist-generated\nkeep.pb.go !linguist-generated\n", "keep.pb.go", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
