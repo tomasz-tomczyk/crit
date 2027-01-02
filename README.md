@@ -209,6 +209,16 @@ crit share plan.md --org acme --visibility unlisted  # org share with explicit v
 crit unpublish                        # remove the shared review
 ```
 
+To include comments from a local file review, keep the review running. In another terminal, run `crit status` and substitute the review's ID for `839f3b4cd5d6` below.
+
+```bash
+crit status
+crit share --session 839f3b4cd5d6 plan.md
+crit fetch --session 839f3b4cd5d6
+```
+
+If you stopped the review, reopen it from the same directory with the same files and output settings first. Running `crit share plan.md` after the session stops can share the file without your saved comments, even with the same `--output` directory.
+
 #### Wait for a reviewer on crit-web
 
 An agent can hand a review to someone who is not at this machine and wait for their answer:
