@@ -46,9 +46,12 @@
     if (opts.formKey) textarea.dataset.formKey = opts.formKey;
     if (opts.initialBody) textarea.value = opts.initialBody;
 
-    // Wire image uploads if available
+    // Wire image uploads and markdown formatting shortcuts if available
     if (window.crit && window.crit.shared && window.crit.shared.attachImageUploads) {
       window.crit.shared.attachImageUploads(textarea);
+    }
+    if (window.crit && window.crit.shared && window.crit.shared.attachMarkdownShortcuts) {
+      window.crit.shared.attachMarkdownShortcuts(textarea);
     }
 
     // Input handler for draft saving

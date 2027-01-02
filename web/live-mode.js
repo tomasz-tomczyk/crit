@@ -1278,6 +1278,9 @@
         window.crit.shared.attachImageUploads(ta);
         ta._imageUploadsAttached = true;
       }
+      if (window.crit && window.crit.shared && window.crit.shared.attachMarkdownShortcuts) {
+        window.crit.shared.attachMarkdownShortcuts(ta);
+      }
       ta.focus();
       // Place cursor at end so existing draft text is preserved usefully.
       try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (_) {}
@@ -1431,6 +1434,9 @@
     bodyEl.replaceWith(ta);
     if (window.crit && window.crit.shared && window.crit.shared.attachImageUploads) {
       window.crit.shared.attachImageUploads(ta);
+    }
+    if (window.crit && window.crit.shared && window.crit.shared.attachMarkdownShortcuts) {
+      window.crit.shared.attachMarkdownShortcuts(ta);
     }
     ta.focus();
     try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (_) {}
@@ -1611,6 +1617,9 @@
       if (window.crit && window.crit.shared && window.crit.shared.attachImageUploads && !ta._imageUploadsAttached) {
         window.crit.shared.attachImageUploads(ta);
         ta._imageUploadsAttached = true;
+      }
+      if (window.crit && window.crit.shared && window.crit.shared.attachMarkdownShortcuts) {
+        window.crit.shared.attachMarkdownShortcuts(ta);
       }
       ta.focus();
       try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (_) {}
@@ -2103,6 +2112,9 @@
     if (ta) {
       if (window.crit && window.crit.shared && window.crit.shared.attachImageUploads) {
         window.crit.shared.attachImageUploads(ta);
+      }
+      if (window.crit && window.crit.shared && window.crit.shared.attachMarkdownShortcuts) {
+        window.crit.shared.attachMarkdownShortcuts(ta);
       }
       // Restore draft if one exists for this element.
       activeComposerKey = composerDraftKey(domAnchor);

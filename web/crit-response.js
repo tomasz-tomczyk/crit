@@ -366,6 +366,9 @@
       }
     });
     summary.addEventListener('input', clearError);
+    if (window.crit && window.crit.shared && window.crit.shared.attachMarkdownShortcuts) {
+      window.crit.shared.attachMarkdownShortcuts(summary);
+    }
 
     dialog.addEventListener('keydown', function (e) {
       // The page's own shortcuts (d deletes a comment) must not run under

@@ -5595,6 +5595,9 @@
 
     attachFilePicker(textarea);
     attachImageUploads(textarea);
+    if (window.crit && window.crit.shared && window.crit.shared.attachMarkdownShortcuts) {
+      window.crit.shared.attachMarkdownShortcuts(textarea);
+    }
 
     const doSubmit = opts.onSubmit
       ? function() { opts.onSubmit(textarea.value); }
@@ -6905,6 +6908,9 @@
     textarea.rows = 3;
     bodyEl.replaceWith(textarea);
     attachImageUploads(textarea);
+    if (window.crit && window.crit.shared && window.crit.shared.attachMarkdownShortcuts) {
+      window.crit.shared.attachMarkdownShortcuts(textarea);
+    }
     textarea.focus();
 
     const saveBtn = document.createElement('button');
@@ -7010,6 +7016,9 @@
 
     attachFilePicker(textarea);
     attachImageUploads(textarea);
+    if (window.crit && window.crit.shared && window.crit.shared.attachMarkdownShortcuts) {
+      window.crit.shared.attachMarkdownShortcuts(textarea);
+    }
 
     function activeField() {
       return form.classList.contains('expanded') ? textarea : input;
