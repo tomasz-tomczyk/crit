@@ -36,6 +36,22 @@ test.describe('Finish review on a phone', () => {
     expect(caret.right).toBeLessThanOrEqual(scroll.client);
   });
 
+  test('the header with comments fits 375px (#1245)', async ({ page, request }) => {
+    await request.post('/api/comments', { data: { body: 'Review-level note' } });
+    await loadPage(page);
+    await expect(page.locator('#responseToggle')).toBeVisible();
+
+    await expect(async () => {
+      const overflow = await page.evaluate(() => ({
+        page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        finish: document.getElementById('responseToggle')!.getBoundingClientRect().right
+          - document.documentElement.clientWidth,
+      }));
+      expect(overflow.page).toBeLessThanOrEqual(0);
+      expect(overflow.finish).toBeLessThanOrEqual(0);
+    }).toPass();
+  });
+
   test('dialog is a bottom sheet with touch rows and no key hints', async ({ page }) => {
     await loadPage(page);
     await page.locator('#responseToggle').click();
