@@ -629,6 +629,34 @@ func TestRedirectReviewPathForPR(t *testing.T) {
 	}
 }
 
+func TestRedirectReviewPathForPR_FolderForm(t *testing.T) {
+	testutil.SetHome(t, t.TempDir())
+	wantFolder := writeFolderReviewFixture(t, "k1", "feature-x")
+	writeFolderReviewFixture(t, "k2", "other")
+	withFetchPRHeadInfo(t, func(int) (*PRHeadInfo, error) {
+		return &PRHeadInfo{HeadRefName: "feature-x"}, nil
+	})
+
+	var gotPath string
+	var gotCJ CritJSON
+	var gotOK bool
+	stderr := captureStderr(t, func() {
+		gotPath, gotCJ, gotOK = RedirectReviewPathForPR(123, "other", "")
+	})
+	if !gotOK {
+		t.Fatalf("ok = false, want true (stderr=%q)", stderr)
+	}
+	if gotPath != wantFolder {
+		t.Errorf("path = %q, want %q", gotPath, wantFolder)
+	}
+	if gotCJ.Branch != "feature-x" {
+		t.Errorf("branch = %q, want %q", gotCJ.Branch, "feature-x")
+	}
+	if !strings.Contains(stderr, "routing to k1") {
+		t.Errorf("stderr = %q, want routing notice mentioning k1", stderr)
+	}
+}
+
 func TestResolveCommandReviewPathAmbiguousSessions(t *testing.T) {
 	projectDir := testutil.InitTestRepo(t)
 	testutil.SetHome(t, t.TempDir())

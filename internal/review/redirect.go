@@ -45,7 +45,11 @@ func redirectReviewPathForPR(prNumber int, cwdBranch, cwdCritPath string) (strin
 		}
 		return "", session.CritJSON{}, false
 	}
-	data, readErr := session.ReadFileShared(altPath)
+	readPath := altPath
+	if fi, statErr := os.Stat(altPath); statErr == nil && fi.IsDir() {
+		readPath = session.ReviewPathsFor(altPath).Review
+	}
+	data, readErr := session.ReadFileShared(readPath)
 	if readErr != nil {
 		return "", session.CritJSON{}, false
 	}
