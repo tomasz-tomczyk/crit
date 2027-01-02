@@ -547,3 +547,35 @@ func TestBucketComments_DOMAnchorFiltered(t *testing.T) {
 		}
 	}
 }
+
+func TestBucketComments_FileLevel(t *testing.T) {
+	cj := CritJSON{
+		Files: map[string]CritJSONFile{
+			"a.go": {Comments: []Comment{
+				{ID: "c1", Scope: "file", Body: "split this file"},
+				{ID: "c2", StartLine: 2, EndLine: 2, Body: "rename this"},
+			}},
+		},
+	}
+	b := bucketCommentsForPush(cj, "", false)
+	if len(b.Postable) != 1 || b.Postable[0].Comment.ID != "c2" {
+		t.Fatalf("Postable=%+v, want only c2", b.Postable)
+	}
+	if len(b.Unmapped) != 1 || b.Unmapped[0].Comment.ID != "c1" {
+		t.Fatalf("Unmapped=%+v, want c1", b.Unmapped)
+	}
+	if b.Unmapped[0].Reason != bucketReasonNoAnchor {
+		t.Errorf("Reason=%q, want no-anchor", b.Unmapped[0].Reason)
+	}
+	if !strings.Contains(b.Unmapped[0].Detail, "file-level") {
+		t.Errorf("Detail=%q, want a file-level note", b.Unmapped[0].Detail)
+	}
+	comments := bucketsToGHComments(b.Postable, nil)
+	if len(comments) != 1 || comments[0]["line"] != 2 {
+		t.Errorf("bucketsToGHComments = %+v, want only c2 on line 2", comments)
+	}
+	out := renderOrphanMarkdown(7, b)
+	if !strings.Contains(out, "### a.go") || !strings.Contains(out, "split this file") {
+		t.Errorf("export is missing the file-level comment: %s", out)
+	}
+}
