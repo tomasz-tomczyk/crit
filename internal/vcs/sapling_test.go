@@ -111,6 +111,17 @@ func TestParseSaplingCommitLog(t *testing.T) {
 			},
 		},
 		{
+			name: "dashes in the description",
+			input: "aaaa\naa\nDrop the --- separator\nalice\n2024-01-01 00:00 +0000\n---\n" +
+				"bbbb\nbb\n---\nbob\n2024-01-02 00:00 +0000\n---\n" +
+				"cccc\ncc\n\ncarol\n2024-01-03 00:00 +0000\n---\n",
+			want: []CommitInfo{
+				{SHA: "aaaa", ShortSHA: "aa", Message: "Drop the --- separator", Author: "alice", Date: "2024-01-01 00:00 +0000"},
+				{SHA: "bbbb", ShortSHA: "bb", Message: "---", Author: "bob", Date: "2024-01-02 00:00 +0000"},
+				{SHA: "cccc", ShortSHA: "cc", Author: "carol", Date: "2024-01-03 00:00 +0000"},
+			},
+		},
+		{
 			name:  "incomplete block is skipped",
 			input: "abc\nshort\n---\n",
 			want:  nil,

@@ -486,24 +486,13 @@ func parseRemoteBookmarks(output string) []string {
 }
 
 // parseSaplingCommitLog parses the templated output from sl log into CommitInfo slices.
-// The template produces blocks separated by "---\n", each containing:
-// node, short_node, first_line_of_description, author, isodate.
+// The template prints six lines per commit: node, short_node,
+// first_line_of_description, author, isodate, "---". Count lines instead of
+// splitting on "---", which a description can contain.
 func parseSaplingCommitLog(output string) []CommitInfo {
-	trimmed := strings.TrimSpace(output)
-	if trimmed == "" {
-		return nil
-	}
-	blocks := strings.Split(trimmed, "---")
+	const linesPerCommit = 6
 	var commits []CommitInfo
-	for _, block := range blocks {
-		block = strings.TrimSpace(block)
-		if block == "" {
-			continue
-		}
-		lines := strings.SplitN(block, "\n", 5)
-		if len(lines) < 5 {
-			continue
-		}
+	for lines := strings.Split(output, "\n"); len(lines) >= linesPerCommit; lines = lines[linesPerCommit:] {
 		commits = append(commits, CommitInfo{
 			SHA:      strings.TrimSpace(lines[0]),
 			ShortSHA: strings.TrimSpace(lines[1]),
