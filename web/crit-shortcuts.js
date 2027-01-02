@@ -165,14 +165,20 @@
 
     // Shifted number/punctuation keys report the produced glyph in `key`.
     // Prefer `code` so capture and matching both represent Shift+1 as such.
+    var codeKeys = {
+      BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'",
+      Comma: ',', Period: '.', Slash: '/', Backslash: '\\', Backquote: '`',
+      Minus: '-', Equal: '=',
+    };
     if (shift && /^Digit[0-9]$/.test(ev.code || '')) key = ev.code.slice(5);
-    else if (shift) {
-      var shiftedCodeKeys = {
-        BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'",
-        Comma: ',', Period: '.', Slash: '/', Backslash: '\\', Backquote: '`',
-        Minus: '-', Equal: '=',
-      };
-      if (shiftedCodeKeys[ev.code]) key = shiftedCodeKeys[ev.code];
+    else if (shift && codeKeys[ev.code]) key = codeKeys[ev.code];
+    else if (!/^[\x00-\x7f]+$/.test(key)) {
+      // Non-Latin layouts (Cyrillic, Greek, Hebrew, Arabic, etc.) report a
+      // localized glyph in `key` (e.g. 'о' on KeyJ or 'х' on BracketLeft),
+      // leaving default bindings unreachable. Fall back to the physical key
+      // while leaving ASCII layouts (Dvorak, Colemak, AZERTY) untouched.
+      if (/^Key[A-Z]$/.test(ev.code || '')) key = ev.code.slice(3);
+      else if (codeKeys[ev.code]) key = codeKeys[ev.code];
     }
     // macOS Option turns a letter into another glyph (Option+P types π): read
     // the physical key, so Alt+P is Alt+P on every system.

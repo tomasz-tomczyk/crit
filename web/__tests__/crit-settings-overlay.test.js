@@ -373,6 +373,35 @@ test('? toggles shortcuts tab when overlay is open; closes when already on short
   assert.equal(ctl.isOpen(), false, 'second ? closes overlay when on shortcuts');
 });
 
+test('physical Shift+Slash on non-Latin layout toggles shortcuts tab unless inside an editable field', () => {
+  doc = makeDoc();
+  var api = loadOverlay();
+  var dom = makeOverlay();
+  var ctl = api.install({ overlay: dom.overlay, document: doc });
+  ctl.open('settings');
+
+  // Typing ',' (Shift+Slash on Russian ЙЦУКЕН) inside an input must not switch tabs.
+  doc.fire('keydown', {
+    key: ',', code: 'Slash', shiftKey: true,
+    target: { tagName: 'TEXTAREA' },
+    preventDefault: function () {}, stopImmediatePropagation: function () {},
+  });
+  assert.equal(ctl.getActiveTab(), 'settings');
+
+  // Outside editable fields, physical Shift+Slash opens/closes the shortcuts tab.
+  doc.fire('keydown', {
+    key: ',', code: 'Slash', shiftKey: true,
+    preventDefault: function () {}, stopImmediatePropagation: function () {},
+  });
+  assert.equal(ctl.getActiveTab(), 'shortcuts');
+
+  doc.fire('keydown', {
+    key: ',', code: 'Slash', shiftKey: true,
+    preventDefault: function () {}, stopImmediatePropagation: function () {},
+  });
+  assert.equal(ctl.isOpen(), false);
+});
+
 test('toggle button click opens then closes', () => {
   doc = makeDoc();
   var api = loadOverlay();

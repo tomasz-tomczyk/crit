@@ -215,7 +215,11 @@
         close();
         return;
       }
-      if (enableQ && e.key === '?') {
+      var tag = e.target && e.target.tagName;
+      var inField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!(e.target && e.target.isContentEditable);
+      var isHelpKey = e.key === '?' ||
+        (!/^[a-zA-Z]$/.test(e.key || '') && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && e.code === 'Slash');
+      if (enableQ && !inField && isHelpKey) {
         e.preventDefault();
         e.stopImmediatePropagation();
         if (currentTab === 'shortcuts') close();
