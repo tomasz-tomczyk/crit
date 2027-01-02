@@ -346,7 +346,16 @@ func collectPushCandidates(cj session.CritJSON, currentHead string) ([]pushCandi
 	var candidates []pushCandidate
 	skipped := 0
 	for _, path := range paths {
-		for _, comment := range cj.Files[path].Comments {
+		fe := cj.Files[path]
+		if fe.Status == "unchanged" {
+			for _, comment := range fe.Comments {
+				if !comment.Resolved && comment.DOMAnchor == nil {
+					skipped++
+				}
+			}
+			continue
+		}
+		for _, comment := range fe.Comments {
 			switch {
 			case comment.Resolved || comment.DOMAnchor != nil || comment.Drifted || comment.EndLine <= 0:
 				skipped++

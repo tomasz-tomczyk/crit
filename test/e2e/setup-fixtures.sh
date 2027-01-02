@@ -187,6 +187,45 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 }
 GOFILE
 
+# Unchanged tracked files for repository browsing E2E tests (never modified on
+# the feature branch, so git diff / changed-file counts stay untouched).
+mkdir -p pkg/unchanged docs diagrams assets src/constructor
+cat > pkg/unchanged/helper.go << 'GOFILE'
+package unchanged
+
+import "fmt"
+
+// FormatGreeting returns a greeting string for name.
+func FormatGreeting(name string) string {
+	if name == "" {
+		return "hello, world"
+	}
+	return fmt.Sprintf("hello, %s", name)
+}
+GOFILE
+
+cat > docs/unchanged.md << 'MDFILE'
+# Unchanged Guide
+
+This document is tracked on main and unchanged on the feature branch.
+
+- First note
+- Second note
+MDFILE
+
+cat > diagrams/flow.mmd << 'MMDFILE'
+graph LR
+  A[Client] --> B[Server]
+MMDFILE
+
+printf '\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR' > assets/logo.bin
+
+cat > src/constructor/proto.js << 'JSFILE'
+export function makeWidget() {
+  return { ok: true };
+}
+JSFILE
+
 git add -A
 git commit -q -m "initial commit"
 

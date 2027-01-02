@@ -1262,6 +1262,40 @@ func AllTrackedFiles(dir string) ([]string, error) {
 	return files, nil
 }
 
+// TrackedFiles returns all git-tracked files relative to dir (the repo root)
+// using `git ls-files -z`. Unlike AllTrackedFiles, it does not include
+// untracked files.
+func TrackedFiles(dir string) ([]string, error) {
+	out, err := runGit(context.Background(), dir, "ls-files", "-z")
+	if err != nil {
+		return nil, fmt.Errorf("git ls-files failed: %w", err)
+	}
+
+	seen := make(map[string]bool)
+	var files []string
+	for _, line := range strings.Split(string(out), "\x00") {
+		if line == "" {
+			continue
+		}
+		if !seen[line] {
+			seen[line] = true
+			files = append(files, line)
+		}
+	}
+	return files, nil
+}
+
+// IsTrackedFile reports whether path is tracked in the git index at dir.
+func IsTrackedFile(path, dir string) bool {
+	if path == "" || dir == "" {
+		return false
+	}
+	cmd := exec.Command("git", "--literal-pathspecs", "ls-files", "--error-unmatch", "--", path)
+	cmd.Dir = dir
+	cmd.Env = stripExternalDiffEnv()
+	return cmd.Run() == nil
+}
+
 // SkipDirs is the shared set of directory names to skip during recursive walks.
 // Used by both WalkFiles (git.go) and walkDirectory (session.go) to stay in sync.
 var SkipDirs = map[string]bool{

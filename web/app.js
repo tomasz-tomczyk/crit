@@ -578,8 +578,8 @@
   // In git mode only files with a Document/Diff toggle (markdown) honor the
   // default_markdown_view config; everything else stays diff. Anything other
   // than 'document' (unset, empty, 'diff') keeps the historical default.
-  function initialViewMode(fileType, path) {
-    if (session.mode !== 'git') {
+  function initialViewMode(fileType, path, status) {
+    if (session.mode !== 'git' || status === 'unchanged') {
       return fileType === 'code' && window.crit.renderers.forFile(path) ? 'rendered' : 'document';
     }
     if (fileType === 'markdown' && defaultMarkdownView === 'document') return 'document';
@@ -860,7 +860,7 @@
         previousLineBlocks: null,
         tocItems: [],
         collapsed: false,
-        viewMode: initialViewMode(fi.file_type, fi.path),
+        viewMode: initialViewMode(fi.file_type, fi.path, fi.status),
         additions: fi.additions || 0,
         deletions: fi.deletions || 0,
         lazy: true,
@@ -967,7 +967,7 @@
       tocItems: [],
       collapsed: fi.status === 'deleted' || fi.generated === true ||
         (fi.status === 'renamed' && !fi.additions && !fi.deletions),
-      viewMode: initialViewMode(fi.file_type, fi.path),
+      viewMode: initialViewMode(fi.file_type, fi.path, fi.status),
       additions: fi.additions || 0,
       deletions: fi.deletions || 0,
       lazy: false,
@@ -1719,7 +1719,7 @@
 
   function buildFileTree(fileList) {
     // Build a nested tree from flat paths
-    const root = { children: {}, files: [] };
+    const root = { children: Object.create(null), files: [] };
     for (let i = 0; i < fileList.length; i++) {
       const f = fileList[i];
       const parts = f.path.split('/');
@@ -1727,7 +1727,7 @@
       for (let j = 0; j < parts.length - 1; j++) {
         const dirName = parts[j];
         if (!node.children[dirName]) {
-          node.children[dirName] = { children: {}, files: [] };
+          node.children[dirName] = { children: Object.create(null), files: [] };
         }
         node = node.children[dirName];
       }
@@ -1739,7 +1739,7 @@
   function collapseCommonPrefixes(tree) {
     // Collapse single-child directories: src/ -> components/ -> Foo.tsx becomes src/components/
     const dirs = Object.keys(tree.children);
-    const result = { children: {}, files: tree.files };
+    const result = { children: Object.create(null), files: tree.files };
     for (let i = 0; i < dirs.length; i++) {
       let name = dirs[i];
       let child = tree.children[name];
@@ -1758,6 +1758,269 @@
     return result;
   }
 
+  // ----- Repository file browsing ("Changed | All files" + Quick Open) -----
+  let fileTreeMode = 'changed'; // 'changed' | 'all' (transient per-session; default 'changed')
+  let repoFilesCache = null;    // string[] | null
+  let repoFilesAvailable = true;
+  let repoFilesInFlight = null; // Promise<string[]> | null
+  const repoTreeFolderState = {}; // fullPath → boolean (true = collapsed)
+  const repoFileOpenInFlight = new Map(); // path → Promise
+
+  function fetchRepoFilesList() {
+    if (repoFilesCache !== null) return Promise.resolve(repoFilesCache);
+    if (repoFilesInFlight) return repoFilesInFlight;
+    repoFilesInFlight = fetch('/api/repo/files')
+      .then(function(r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function(data) {
+        repoFilesAvailable = !(data && data.available === false);
+        repoFilesCache = data && Array.isArray(data.files) ? data.files : [];
+        return repoFilesCache;
+      })
+      .catch(function(err) {
+        repoFilesCache = null;
+        throw err;
+      })
+      .finally(function() {
+        repoFilesInFlight = null;
+      });
+    return repoFilesInFlight;
+  }
+
+  function buildChangedFilesMap() {
+    const map = Object.create(null);
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      const unresolved = (f.comments || []).filter(function(c) { return !c.resolved; }).length;
+      map[f.path] = {
+        status: f.status,
+        isChanged: f.status !== 'unchanged' && !f.orphaned,
+        viewed: !!f.viewed,
+        commentCount: unresolved,
+      };
+    }
+    return map;
+  }
+
+  function setFileTreeMode(mode) {
+    const next = mode === 'all' && session.mode === 'git' ? 'all' : 'changed';
+    if (fileTreeMode === next) return;
+    fileTreeMode = next;
+    syncFileTreeModeToggle();
+    renderFileTree();
+  }
+
+  function syncFileTreeModeToggle() {
+    const toggle = document.getElementById('fileTreeModeToggle');
+    if (!toggle) return;
+    const show = session.mode === 'git';
+    toggle.style.display = show ? '' : 'none';
+    if (!show) fileTreeMode = 'changed';
+    const btns = toggle.querySelectorAll('.toggle-btn[data-tree-mode]');
+    for (let i = 0; i < btns.length; i++) {
+      const active = btns[i].dataset.treeMode === fileTreeMode;
+      btns[i].classList.toggle('active', active);
+      btns[i].setAttribute('aria-checked', active ? 'true' : 'false');
+      btns[i].tabIndex = active ? 0 : -1;
+    }
+  }
+
+  (function bindFileTreeModeToggle() {
+    const toggle = document.getElementById('fileTreeModeToggle');
+    if (!toggle || toggle._bound) return;
+    toggle._bound = true;
+    toggle.addEventListener('click', function(e) {
+      const btn = e.target.closest('.toggle-btn[data-tree-mode]');
+      if (!btn) return;
+      setFileTreeMode(btn.dataset.treeMode);
+    });
+    toggle.addEventListener('keydown', function(e) {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      const next = fileTreeMode === 'changed' ? 'all' : 'changed';
+      setFileTreeMode(next);
+      const activeBtn = toggle.querySelector('.toggle-btn[data-tree-mode="' + next + '"]');
+      if (activeBtn) activeBtn.focus();
+    });
+  })();
+
+  async function openRepoFile(filePath) {
+    if (!filePath) return;
+    while (reloadInFlight) await reloadInFlight;
+    const existing = getFileByPath(filePath);
+    if (existing) {
+      if (storyActive()) showDiff();
+      return scrollToFile(filePath);
+    }
+    if (repoFileOpenInFlight.has(filePath)) {
+      return repoFileOpenInFlight.get(filePath);
+    }
+    const p = (async function() {
+      const [fileRes, commentsRes] = await Promise.all([
+        fetch('/api/repo/file?path=' + enc(filePath)),
+        fetch('/api/file/comments?path=' + enc(filePath)).then(function(r) { return r.ok ? r.json() : []; }).catch(function() { return []; }),
+      ]);
+      if (!fileRes.ok) {
+        const msg = await fileRes.text().catch(function() { return ''; });
+        window.crit.shared.showToast((msg && msg.trim()) || 'Could not open ' + filePath, { kind: 'error' });
+        return;
+      }
+      const data = await fileRes.json();
+      if (getFileByPath(data.path || filePath)) {
+        if (storyActive()) showDiff();
+        return scrollToFile(data.path || filePath);
+      }
+      const f = {
+        path: data.path || filePath,
+        oldPath: '',
+        status: data.status || 'unchanged',
+        fileType: data.file_type || 'code',
+        lang: data.lang || '',
+        content: data.content || '',
+        previousContent: '',
+        diffHunks: [],
+        lineBlocks: null,
+        previousLineBlocks: null,
+        tocItems: [],
+        collapsed: false,
+        viewed: false,
+        viewMode: initialViewMode(data.file_type || 'code', data.path || filePath, data.status || 'unchanged'),
+        additions: 0,
+        deletions: 0,
+        lazy: false,
+        orphaned: false,
+        generated: false,
+        binary: !!data.binary,
+        tooLarge: !!data.too_large,
+        fileSize: data.size || 0,
+        maxSize: data.max_size || 0,
+        fileHash: data.file_hash || '',
+        comments: Array.isArray(commentsRes) ? commentsRes : [],
+      };
+      if (f.fileType === 'markdown' && !f.binary && !f.tooLarge) {
+        const current = parseMarkdownTokens(f.content);
+        await window.crit.codeHighlight.prime(fencesIn(current));
+        const parsed = buildMarkdown(current, f.content);
+        f.lineBlocks = parsed.blocks;
+        f.tocItems = parsed.tocItems;
+      }
+      const fileRenderer = !f.binary && !f.tooLarge ? fileRendererFor(f) : null;
+      if (fileRenderer) f.lineBlocks = renderedFileBlocks(f, fileRenderer);
+
+      while (reloadInFlight) await reloadInFlight;
+      if (getFileByPath(f.path)) {
+        if (storyActive()) showDiff();
+        return scrollToFile(f.path);
+      }
+
+      files.push(f);
+      if (storyActive()) showDiff();
+      renderPierreFiles();
+      renderFileTree();
+      rebuildNavList();
+      updateViewedCount();
+      if (f.comments.length > 0) {
+        updateCommentCount();
+        renderCommentsPanel();
+      }
+      return scrollToFile(f.path);
+    })().finally(function() {
+      repoFileOpenInFlight.delete(filePath);
+    });
+    repoFileOpenInFlight.set(filePath, p);
+    return p;
+  }
+
+  function renderRepoTreeNode(container, node, depth, pathPrefix) {
+    const folderSVG = '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M1.75 1A1.75 1.75 0 0 0 0 2.75v10.5C0 14.216.784 15 1.75 15h12.5A1.75 1.75 0 0 0 16 13.25v-8.5A1.75 1.75 0 0 0 14.25 3H7.5a.25.25 0 0 1-.2-.1l-.9-1.2C6.07 1.26 5.55 1 5 1H1.75Z"/></svg>';
+    const dirs = Object.keys(node.children).sort(function(a, b) {
+      return pathCompare(a.split('/')[0], b.split('/')[0]);
+    });
+    for (let d = 0; d < dirs.length; d++) {
+      const dirName = dirs[d];
+      const fullPath = pathPrefix ? pathPrefix + '/' + dirName : dirName;
+      const child = node.children[dirName];
+      // Default: collapse all directories except those containing changed or commented files.
+      const defaultCollapsed = !child.hasChanged;
+      const isCollapsed = Object.prototype.hasOwnProperty.call(repoTreeFolderState, fullPath)
+        ? repoTreeFolderState[fullPath] === true
+        : defaultCollapsed;
+
+      const folder = document.createElement('div');
+      folder.className = 'tree-folder' + (isCollapsed ? ' collapsed' : '') + (child.hasChanged ? ' tree-folder--changed' : '');
+      folder.dataset.folderPath = fullPath;
+
+      const row = document.createElement('div');
+      row.className = 'tree-folder-row';
+      row.style.paddingLeft = (8 + depth * 16) + 'px';
+      row.innerHTML =
+        '<span class="tree-folder-chevron">&#9662;</span>' +
+        '<span class="tree-folder-icon">' + folderSVG + '</span>' +
+        '<span class="tree-folder-name">' + escapeHtml(dirName) + '</span>';
+
+      const childContainer = document.createElement('div');
+      childContainer.className = 'tree-folder-children';
+      let childrenRendered = false;
+      if (!isCollapsed) {
+        renderRepoTreeNode(childContainer, child, depth + 1, fullPath);
+        childrenRendered = true;
+      }
+
+      (function(fp, folderEl, initiallyCollapsed, childNode, childEl, nextDepth) {
+        row.addEventListener('click', function() {
+          const cur = Object.prototype.hasOwnProperty.call(repoTreeFolderState, fp)
+            ? repoTreeFolderState[fp] === true
+            : initiallyCollapsed;
+          const nextCollapsed = !cur;
+          repoTreeFolderState[fp] = nextCollapsed;
+          if (!nextCollapsed && !childrenRendered) {
+            renderRepoTreeNode(childEl, childNode, nextDepth, fp);
+            childrenRendered = true;
+          }
+          folderEl.classList.toggle('collapsed', nextCollapsed);
+        });
+      })(fullPath, folder, defaultCollapsed, child, childContainer, depth + 1);
+
+      folder.appendChild(row);
+      folder.appendChild(childContainer);
+      container.appendChild(folder);
+    }
+
+    for (let fi = 0; fi < node.files.length; fi++) {
+      const f = node.files[fi];
+      const fileName = f.path.split('/').pop();
+      const fileEl = document.createElement('div');
+      fileEl.className = 'tree-file' +
+        (activeTreePath === f.path ? ' active' : '') +
+        (f.viewed ? ' viewed' : '') +
+        (f.isChanged ? ' tree-file--changed' : ' tree-file--unchanged');
+      fileEl.dataset.treePath = f.path;
+      fileEl.style.paddingLeft = (24 + depth * 16) + 'px';
+
+      const iconHtml = f.isChanged ? fileStatusIcon(f.status) : fileStatusIcon('');
+      let innerHtml =
+        '<span class="tree-file-icon">' + iconHtml + '</span>' +
+        '<span class="tree-file-name">' + escapeHtml(fileName) + '</span>';
+      if (f.viewed) {
+        innerHtml += '<span class="tree-viewed-check" title="Viewed">&#10003;</span>';
+      }
+      if (f.commentCount > 0) {
+        innerHtml += '<span class="tree-comment-badge">' + f.commentCount + '</span>';
+      }
+      fileEl.innerHTML = innerHtml;
+
+      (function(path) {
+        fileEl.addEventListener('click', function() {
+          openRepoFile(path);
+        });
+      })(f.path);
+
+      container.appendChild(fileEl);
+    }
+  }
+
   function renderFileTree() {
     const panel = document.getElementById('fileTreePanel');
     if (files.length <= 1 && session.mode !== 'git') {
@@ -1768,15 +2031,20 @@
     }
     panel.style.display = '';
     syncSidebarToggleVisibility();
+    syncFileTreeModeToggle();
 
     // Stats
     let totalAdd = 0, totalDel = 0;
     for (let i = 0; i < files.length; i++) { totalAdd += files[i].additions; totalDel += files[i].deletions; }
     const statsEl = document.getElementById('fileTreeStats');
-    statsEl.innerHTML =
-      '<span>' + files.length + '</span>' +
-      (totalAdd ? ' <span class="tree-stat-add">+' + totalAdd + '</span>' : '') +
-      (totalDel ? ' <span class="tree-stat-del">-' + totalDel + '</span>' : '');
+    if (fileTreeMode === 'all' && session.mode === 'git' && repoFilesCache !== null) {
+      statsEl.innerHTML = '<span>' + repoFilesCache.length + '</span>';
+    } else {
+      statsEl.innerHTML =
+        '<span>' + files.length + '</span>' +
+        (totalAdd ? ' <span class="tree-stat-add">+' + totalAdd + '</span>' : '') +
+        (totalDel ? ' <span class="tree-stat-del">-' + totalDel + '</span>' : '');
+    }
 
     // Collapse/expand all button
     const existingBtn = document.querySelector('.file-tree-collapse-btn');
@@ -1806,9 +2074,6 @@
       headerEl.appendChild(collapseBtn);
     }
 
-    // Build and render tree
-    let tree = buildFileTree(files);
-    tree = collapseCommonPrefixes(tree);
     const body = document.getElementById('fileTreeBody');
     body.innerHTML = '';
 
@@ -1817,6 +2082,33 @@
     conversationSection.innerHTML = '';
     conversationSection.appendChild(buildReviewConversationTreeRow());
 
+    if (fileTreeMode === 'all' && session.mode === 'git') {
+      if (repoFilesCache === null) {
+        body.innerHTML = '<div class="tree-repo-status">Loading tracked files…</div>';
+        fetchRepoFilesList().then(function() {
+          if (fileTreeMode === 'all') renderFileTree();
+        }, function(err) {
+          console.error('[crit] failed to load tracked files:', err);
+          if (fileTreeMode === 'all') {
+            const detail = err && err.message ? ' (' + escapeHtml(err.message) + ')' : '';
+            body.innerHTML = '<div class="tree-repo-status">Could not load tracked files' + detail + '.</div>';
+          }
+        });
+      } else if (!repoFilesAvailable) {
+        body.innerHTML = '<div class="tree-repo-status">Repository browsing is not available in this session.</div>';
+      } else if (repoFilesCache.length === 0) {
+        body.innerHTML = '<div class="tree-repo-status">No tracked files found.</div>';
+      } else {
+        const repoTree = window.crit.repoBrowse.buildRepoTree(repoFilesCache, buildChangedFilesMap());
+        renderRepoTreeNode(body, repoTree, 0, '');
+      }
+      renderMobileFilePicker();
+      return;
+    }
+
+    // Build and render changed-files tree
+    let tree = buildFileTree(files);
+    tree = collapseCommonPrefixes(tree);
     renderTreeNode(body, tree, 0, '');
 
     renderMobileFilePicker();
@@ -2156,6 +2448,11 @@
   function pierrePlaceholderText(file) {
     if (file.lazy) return null;
     if (file.orphaned) return 'This file is no longer part of the review.';
+    if (file.binary) return 'Binary file: cannot display inline.';
+    if (file.tooLarge) {
+      const fmt = window.crit && window.crit.repoBrowse ? window.crit.repoBrowse.formatByteSize : function(n) { return n + ' B'; };
+      return 'File is too large to display inline (' + fmt(file.fileSize) + '; limit ' + fmt(file.maxSize || 1048576) + ').';
+    }
     const noHunks = !file.diffHunks || file.diffHunks.length === 0;
     if (file.viewMode === 'document' || file.viewMode === 'rendered-diff' || file.viewMode === 'rendered' || !noHunks) return null;
     if (file.status === 'deleted') return 'This file was deleted.';
@@ -3193,6 +3490,16 @@
       const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
       if (!mod || e.altKey) return;
       const key = e.key.toLowerCase();
+      if (key === 'p' && !e.shiftKey) {
+        if (!session || session.mode !== 'git') return;
+        // On non-Mac, Ctrl+P inside the Quick Open input moves selection up.
+        if (!isMac && isQuickOpenVisible() && document.activeElement === document.getElementById('quickOpenInput')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (isQuickOpenVisible()) closeQuickOpen();
+        else openQuickOpen();
+        return;
+      }
       if (key === 'f' && !e.shiftKey) {
         if (!pierreFindActive()) return;
         const active = document.activeElement;
@@ -3206,6 +3513,208 @@
         pierreView.viewer.navigateSearch(e.shiftKey ? 'previous' : 'next');
       }
     }, true);
+  })();
+
+  // ----- Quick Open tracked file palette (Cmd/Ctrl+P) -----
+  let quickOpenResults = [];
+  let quickOpenIndex = 0;
+  let quickOpenReturnFocus = null;
+
+  function isQuickOpenVisible() {
+    const el = document.getElementById('quickOpenOverlay');
+    return !!(el && !el.hidden);
+  }
+
+  function highlightFuzzyPath(pathStr, indices) {
+    if (!indices || indices.length === 0) return escapeHtml(pathStr);
+    const set = new Set(indices);
+    let out = '';
+    for (let i = 0; i < pathStr.length; i++) {
+      const ch = escapeHtml(pathStr[i]);
+      out += set.has(i) ? '<mark class="quick-open-match">' + ch + '</mark>' : ch;
+    }
+    return out;
+  }
+
+  function renderQuickOpenList(query) {
+    const listEl = document.getElementById('quickOpenList');
+    const countEl = document.getElementById('quickOpenCount');
+    if (!listEl) return;
+
+    if (repoFilesCache === null) {
+      quickOpenResults = [];
+      listEl.innerHTML = '<div class="quick-open-empty">Loading tracked files…</div>';
+      if (countEl) countEl.textContent = '';
+      return;
+    }
+    if (!repoFilesAvailable) {
+      quickOpenResults = [];
+      listEl.innerHTML = '<div class="quick-open-empty">Repository browsing is not available in this session.</div>';
+      if (countEl) countEl.textContent = '';
+      return;
+    }
+
+    const changedMap = buildChangedFilesMap();
+    const changedSet = Object.create(null);
+    Object.keys(changedMap).forEach(function(p) {
+      if (changedMap[p].isChanged) changedSet[p] = true;
+    });
+
+    quickOpenResults = window.crit.repoBrowse.fuzzyFilter(repoFilesCache, query, {
+      limit: 50,
+      changedSet: changedSet,
+    });
+    if (quickOpenIndex >= quickOpenResults.length) quickOpenIndex = 0;
+
+    if (countEl) {
+      countEl.textContent = quickOpenResults.length + ' / ' + repoFilesCache.length + ' files';
+    }
+
+    if (quickOpenResults.length === 0) {
+      listEl.innerHTML = '<div class="quick-open-empty">No matching tracked files</div>';
+      return;
+    }
+
+    listEl.innerHTML = '';
+    for (let i = 0; i < quickOpenResults.length; i++) {
+      const item = quickOpenResults[i];
+      const info = changedMap[item.path] || null;
+      const isChanged = !!(info && info.isChanged);
+      const slash = item.path.lastIndexOf('/');
+      const dirPart = slash >= 0 ? item.path.slice(0, slash + 1) : '';
+      const basePart = slash >= 0 ? item.path.slice(slash + 1) : item.path;
+      const dirIndices = [];
+      const baseIndices = [];
+      for (let k = 0; k < item.indices.length; k++) {
+        const idx = item.indices[k];
+        if (idx <= slash) dirIndices.push(idx);
+        else baseIndices.push(idx - (slash + 1));
+      }
+
+      const row = document.createElement('div');
+      row.className = 'quick-open-item' + (i === quickOpenIndex ? ' active' : '') + (isChanged ? ' quick-open-item--changed' : '');
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', i === quickOpenIndex ? 'true' : 'false');
+      row.dataset.quickOpenIndex = String(i);
+
+      const iconHtml = isChanged ? fileStatusIcon(info.status) : fileStatusIcon('');
+      let badgeHtml = '';
+      if (isChanged) {
+        const lbl = info.status === 'added' || info.status === 'untracked' ? 'New' : info.status;
+        badgeHtml = '<span class="quick-open-badge ' + escapeHtml(info.status) + '">' + escapeHtml(lbl) + '</span>';
+      } else if (info && info.commentCount > 0) {
+        badgeHtml = '<span class="tree-comment-badge">' + info.commentCount + '</span>';
+      }
+
+      row.innerHTML =
+        '<span class="quick-open-item-icon">' + iconHtml + '</span>' +
+        '<span class="quick-open-item-text">' +
+          '<span class="quick-open-item-base">' + highlightFuzzyPath(basePart, baseIndices) + '</span>' +
+          (dirPart ? '<span class="quick-open-item-dir">' + highlightFuzzyPath(dirPart, dirIndices) + '</span>' : '') +
+        '</span>' +
+        badgeHtml;
+
+      (function(pathStr) {
+        row.addEventListener('click', function() {
+          closeQuickOpen();
+          openRepoFile(pathStr);
+        });
+      })(item.path);
+
+      listEl.appendChild(row);
+    }
+  }
+
+  function updateQuickOpenSelection(nextIndex) {
+    if (quickOpenResults.length === 0) return;
+    quickOpenIndex = (nextIndex + quickOpenResults.length) % quickOpenResults.length;
+    const listEl = document.getElementById('quickOpenList');
+    if (!listEl) return;
+    const rows = listEl.querySelectorAll('.quick-open-item');
+    for (let i = 0; i < rows.length; i++) {
+      const active = i === quickOpenIndex;
+      rows[i].classList.toggle('active', active);
+      rows[i].setAttribute('aria-selected', active ? 'true' : 'false');
+      if (active) rows[i].scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function openQuickOpen() {
+    const overlay = document.getElementById('quickOpenOverlay');
+    const input = document.getElementById('quickOpenInput');
+    if (!overlay || !input) return;
+    quickOpenReturnFocus = document.activeElement;
+    quickOpenIndex = 0;
+    input.value = '';
+    overlay.hidden = false;
+    input.focus();
+    renderQuickOpenList('');
+    if (repoFilesCache === null) {
+      fetchRepoFilesList().then(function() {
+        if (isQuickOpenVisible()) renderQuickOpenList(input.value);
+      }, function(err) {
+        console.error('[crit] failed to load tracked files:', err);
+        const listEl = document.getElementById('quickOpenList');
+        if (listEl && isQuickOpenVisible()) {
+          const detail = err && err.message ? ' (' + escapeHtml(err.message) + ')' : '';
+          listEl.innerHTML = '<div class="quick-open-empty">Could not load tracked files' + detail + '.</div>';
+        }
+      });
+    }
+  }
+
+  function closeQuickOpen() {
+    const overlay = document.getElementById('quickOpenOverlay');
+    if (!overlay || overlay.hidden) return;
+    overlay.hidden = true;
+    const prev = quickOpenReturnFocus;
+    quickOpenReturnFocus = null;
+    if (prev && typeof prev.focus === 'function' && document.contains(prev)) {
+      prev.focus();
+    }
+  }
+
+  (function bindQuickOpen() {
+    const overlay = document.getElementById('quickOpenOverlay');
+    const input = document.getElementById('quickOpenInput');
+    if (!overlay || !input || overlay._bound) return;
+    overlay._bound = true;
+
+    overlay.addEventListener('click', function(e) {
+      if (e.target === overlay) closeQuickOpen();
+    });
+
+    input.addEventListener('input', function() {
+      quickOpenIndex = 0;
+      renderQuickOpenList(input.value);
+    });
+
+    input.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeQuickOpen();
+        return;
+      }
+      if (e.key === 'ArrowDown' || (e.ctrlKey && e.key.toLowerCase() === 'n')) {
+        e.preventDefault();
+        updateQuickOpenSelection(quickOpenIndex + 1);
+        return;
+      }
+      if (e.key === 'ArrowUp' || (e.ctrlKey && e.key.toLowerCase() === 'p')) {
+        e.preventDefault();
+        updateQuickOpenSelection(quickOpenIndex - 1);
+        return;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const chosen = quickOpenResults[quickOpenIndex];
+        if (chosen) {
+          closeQuickOpen();
+          openRepoFile(chosen.path);
+        }
+      }
+    });
   })();
 
   // The search panel and its match highlights take Crit's colours; the
@@ -3897,6 +4406,7 @@
     if (file.status === 'added') badgeLabel = 'New File';
     if (file.status === 'removed') badgeLabel = 'Removed';
     if (file.status === 'renamed') badgeLabel = 'Renamed';
+    if (file.status === 'unchanged') badgeLabel = 'Unchanged';
 
     // In single-file file mode, hide the file header (filename is shown in the header bar)
     if (isSingleFileMode()) header.style.display = 'none';
@@ -3906,13 +4416,14 @@
         '<span class="rename-arrow"> → </span><span class="rename-new">' + escapeHtml(file.path) + '</span></span>'
       : '<span class="dir">' + escapeHtml(dirPath) + '</span><span class="filename">' + escapeHtml(fileName) + '</span>';
 
+    const badgeTitle = file.status === 'unchanged' ? ' title="Unchanged file (outside diff)"' : '';
     header.innerHTML =
       '<button type="button" class="file-header-chevron" aria-label="Toggle ' + escapeHtml(file.path) + '" title="' + escapeHtml(shortcutTitle('Collapse or expand', 'toggle_collapse')) + '"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M12.78 5.22a.749.749 0 0 1 0 1.06l-4.25 4.25a.749.749 0 0 1-1.06 0L3.22 6.28a.749.749 0 1 1 1.06-1.06L8 8.939l3.72-3.719a.749.749 0 0 1 1.06 0Z"/></svg></button>' +
       ICON_FILE +
       '<span class="file-header-name">' + renameHeader +
         '<button type="button" class="file-header-copy-path" aria-label="Copy file path">' + ICON_COPY_PATH + '</button>' +
       '</span>' +
-      (showBadge ? '<span class="file-header-badge ' + escapeHtml(file.status) + '">' + escapeHtml(badgeLabel) + '</span>' : '') +
+      (showBadge ? '<span class="file-header-badge ' + escapeHtml(file.status) + '"' + badgeTitle + '>' + escapeHtml(badgeLabel) + '</span>' : '') +
       (file.additions || file.deletions ? '<span class="file-header-stats">' +
         (file.additions ? '<span class="add">+' + file.additions + '</span>' : '') +
         (file.deletions ? '<span class="del">-' + file.deletions + '</span>' : '') +
@@ -3935,13 +4446,14 @@
     })(file.path);
 
     // Document / Diff / Source toggle for markdown: Diff when the file has
-    // hunks, Source (the whole file as code) in files mode.
+    // hunks, Source (the whole file as code) in files mode or for unchanged
+    // repo files.
     // In git mode with base content available, offer a third Rendered view:
     // Previous-vs-Current split/unified (follows the existing split/unified
     // toggle). Hide when diffActive is on (header-level rendered diff
     // overrides per-file toggle).
     const hasHunks = !!(file.diffHunks && file.diffHunks.length > 0);
-    const showSource = session.mode !== 'git' && !file.orphaned;
+    const showSource = (session.mode !== 'git' || file.status === 'unchanged') && !file.orphaned;
     if (file.fileType === 'markdown' && (hasHunks || showSource) && !diffActive) {
       const hasRendered = hasRenderedDiff(file);
       const toggle = document.createElement('div');
@@ -4001,7 +4513,7 @@
     // is the file's usual view: the diff in git mode, the file in files mode.
     const fileRenderer = fileRendererFor(file);
     if (fileRenderer) {
-      const sourceMode = session.mode === 'git' ? 'diff' : 'document';
+      const sourceMode = session.mode === 'git' && file.status !== 'unchanged' ? 'diff' : 'document';
       const toggle = document.createElement('div');
       toggle.className = 'file-header-toggle';
       toggle.setAttribute('role', 'group');
@@ -8222,6 +8734,8 @@
   // can retarget the reader anchor. Null until a fetch commits.
   let reviewPreviousContent = null;
   async function refetchReviewFiles() {
+    repoFilesCache = null;
+    repoFilesAvailable = true;
     const gen = ++reviewFetchGen;
     const prevState = {};
     for (let pi = 0; pi < files.length; pi++) {
@@ -9605,6 +10119,8 @@
     reloadInFlight = (async function() {
       try {
         activeReplyForms.clear();
+        repoFilesCache = null;
+        repoFilesAvailable = true;
         // Scope/base/commit changes can replace diff hunks without changing
         // the final file content hash. Cached Story clones are keyed by that
         // hash, so invalidate them before loading the new scoped file data.

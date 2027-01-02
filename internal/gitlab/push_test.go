@@ -51,3 +51,29 @@ func TestGitLabDeleteNoteIDs(t *testing.T) {
 		t.Fatalf("reply delete IDs = %v, want [11]", replyDelete)
 	}
 }
+
+func TestCollectPushCandidatesSkipsUnchangedFiles(t *testing.T) {
+	cj := session.CritJSON{Files: map[string]session.CritJSONFile{
+		"changed.go": {
+			Status: "modified",
+			Comments: []session.Comment{
+				{ID: "c1", StartLine: 4, EndLine: 4, Side: "new", Body: "on diff"},
+			},
+		},
+		"pkg/caller.go": {
+			Status: "unchanged",
+			Comments: []session.Comment{
+				{ID: "c2", StartLine: 10, EndLine: 12, Side: "new", Body: "outside diff"},
+				{ID: "c3", StartLine: 20, EndLine: 20, Side: "new", Body: "already resolved", Resolved: true},
+			},
+		},
+	}}
+
+	candidates, skipped := collectPushCandidates(cj, "head-sha")
+	if skipped != 1 {
+		t.Fatalf("skipped = %d, want 1 unresolved unchanged-file comment", skipped)
+	}
+	if len(candidates) != 1 || candidates[0].Path != "changed.go" {
+		t.Fatalf("candidates = %+v, want only changed.go", candidates)
+	}
+}
