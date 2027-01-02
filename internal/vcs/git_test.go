@@ -454,6 +454,37 @@ func TestChangedFiles_RealRepo(t *testing.T) {
 	}
 }
 
+func TestChangedFilesOnDefaultInDir_NoCommits(t *testing.T) {
+	for _, format := range []string{"sha1", "sha256"} {
+		t.Run(format, func(t *testing.T) {
+			dir := t.TempDir()
+			gitT(t, dir, "init", "--object-format="+format)
+			for _, name := range []string{"deleted.go", "edited.go", "staged.go"} {
+				writeFile(t, filepath.Join(dir, name), "package main\n")
+			}
+			gitT(t, dir, "add", ".")
+			writeFile(t, filepath.Join(dir, "edited.go"), "package main\n\nfunc main() {}\n")
+			if err := os.Remove(filepath.Join(dir, "deleted.go")); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(dir, "untracked.go"), "package main\n")
+
+			changes, err := changedFilesOnDefaultInDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []FileChange{
+				{Path: "edited.go", Status: "added"},
+				{Path: "staged.go", Status: "added"},
+				{Path: "untracked.go", Status: "untracked"},
+			}
+			if !reflect.DeepEqual(changes, want) {
+				t.Errorf("changes = %#v, want %#v", changes, want)
+			}
+		})
+	}
+}
+
 func TestChangedFiles_FeatureBranch(t *testing.T) {
 	dir := testutil.InitTestRepo(t)
 	origDir, _ := os.Getwd()

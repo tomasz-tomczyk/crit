@@ -525,12 +525,17 @@ func changedFilesOnDefaultInDir(dir string) ([]FileChange, error) {
 	}
 	out, err := cmd.Output()
 	if err != nil {
-		// If there's no HEAD (empty repo), try diff --cached + working tree
-		cmd = exec.Command("git", "diff", "--name-status", "-z")
-		if dir != "" {
-			cmd.Dir = dir
+		if _, headErr := HeadSHAInDir(dir); headErr == nil {
+			return nil, fmt.Errorf("git diff failed: %w", err)
 		}
-		out, err = cmd.Output()
+		// No commits yet: every file in the index is new, so compare with the
+		// empty tree. A plain git diff compares with the index and leaves out
+		// staged files.
+		emptyTree, treeErr := emptyTreeInDir(dir)
+		if treeErr != nil {
+			return nil, treeErr
+		}
+		out, err = runGit(context.Background(), dir, "diff", emptyTree, "--name-status", "-z")
 		if err != nil {
 			return nil, fmt.Errorf("git diff failed: %w", err)
 		}
@@ -546,6 +551,17 @@ func changedFilesOnDefaultInDir(dir string) ([]FileChange, error) {
 	changes = append(changes, untracked...)
 
 	return dedup(changes), nil
+}
+
+// emptyTreeInDir returns the object name of the empty tree, which depends on
+// the repository's hash algorithm. hash-object reads the empty tree from stdin,
+// which is empty here, and writes nothing to the repository.
+func emptyTreeInDir(dir string) (string, error) {
+	out, err := runGit(context.Background(), dir, "hash-object", "-t", "tree", "--stdin")
+	if err != nil {
+		return "", fmt.Errorf("resolving the empty tree: %w", err)
+	}
+	return strings.TrimSpace(string(out)), nil
 }
 
 func changedFilesOnFeature() ([]FileChange, error) {
